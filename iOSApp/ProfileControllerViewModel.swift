@@ -344,13 +344,13 @@ final class ProfileControllerViewModel: ObservableObject {
     func saveSettings() { connection.saveSettings() }
 
     // Per-profile device calibration. Never change an exported layout or an Android archive.
-    private var aimBoostFile: URL? {
-        nativeProfileStore?.directory.appendingPathComponent("aim-start-\(library.activeProfileID.uuidString).json")
+    private func aimBoostFile(for id: UUID) -> URL? {
+        nativeProfileStore?.directory.appendingPathComponent("aim-start-\(id.uuidString).json")
     }
 
     private func restoreAimStartBoost() {
         var value = sessionAimBoosts[library.activeProfileID] ?? 0
-        if persistSettings, let file = aimBoostFile {
+        if persistSettings, let file = aimBoostFile(for: library.activeProfileID) {
             if let raw = try? Data(contentsOf: file),
                let saved = try? JSONDecoder().decode(Int.self, from: raw), (0...20).contains(saved) {
                 value = saved
@@ -361,20 +361,30 @@ final class ProfileControllerViewModel: ObservableObject {
         aimStartBoost = engine.aimStartBoostPercent
     }
 
-    func setAimStartBoost(_ percent: Int) {
-        guard (0...20).contains(percent) else { return }
-        if persistSettings, let file = aimBoostFile {
+    // Write only the newly created copy's preference. Import preview and duplicate names
+    // must never touch the active profile's aim response.
+    private func saveAimStartBoost(_ percent: Int, for id: UUID) -> Bool {
+        guard (0...20).contains(percent) else { return false }
+        if persistSettings, let file = aimBoostFile(for: id) {
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let bytes = try JSONEncoder().encode(percent)
                 try bytes.write(to: file, options: .atomic)
                 guard try Data(contentsOf: file) == bytes else { throw CocoaError(.fileReadCorruptFile) }
             } catch {
-                aimBoostSaveFailed = true
-                return
+                return false
             }
         } else {
-            sessionAimBoosts[library.activeProfileID] = percent
+            sessionAimBoosts[id] = percent
+        }
+        return true
+    }
+
+    func setAimStartBoost(_ percent: Int) {
+        guard (0...20).contains(percent) else { return }
+        guard saveAimStartBoost(percent, for: library.activeProfileID) else {
+            aimBoostSaveFailed = true
+            return
         }
         aimBoostSaveFailed = false
         engine.setAimStartBoost(percent)
@@ -1050,7 +1060,15 @@ final class ProfileControllerViewModel: ObservableObject {
             guard saveLibrary(candidate) else {
                 message = "The original was preserved, but native profiles could not be saved. Your previous profiles remain available."; return false
             }
+            var missedBoosts = 0
+            let copies = candidate.profiles.suffix(preview.plan.profiles.count)
+            for (item, copy) in zip(preview.plan.profiles, copies) where item.aimStartBoostPercent > 0 {
+                if !saveAimStartBoost(item.aimStartBoostPercent, for: copy.id) { missedBoosts += 1 }
+            }
             message = "Imported \(preview.plan.profiles.count) profiles with \(preview.plan.convertedControlCount) controls and \(preview.plan.convertedPresetCount) reusable settings. \(preview.plan.archivedOnlyControlCount) controls remain in the original only. Your current profile stays selected."
+            if missedBoosts > 0 {
+                message = (message ?? "") + " Aim start boost could not be saved for \(missedBoosts) imported profiles. Set it in each affected profile."
+            }
             return true
         } catch {
             message = "Android import could not finish. \(error.localizedDescription) Your current profiles are unchanged."

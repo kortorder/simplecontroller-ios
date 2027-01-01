@@ -27,6 +27,19 @@ public struct AndroidImportIssue: Equatable, Sendable {
 public struct AndroidImportedProfile: Equatable, Sendable {
     public var profile: ControllerProfile
     public var source: AndroidProfileSourceReference
+    /// Device preference for the newly created copy. Previewing never changes active settings.
+    public let aimStartBoostPercent: Int
+}
+
+extension ButtonAimStickInputMapping {
+    static func fromAndroid(_ value: String) throws -> Self {
+        switch value {
+        case "STANDARD": return .standard
+        case "VERTICAL_TO_HORIZONTAL": return .verticalToHorizontal
+        case "DRIVE_AND_BRAKE": return .driveAndBrake
+        default: throw AndroidArchiveError("Unknown Android steering mode.")
+        }
+    }
 }
 
 /// A preview only: no files, settings, active selection or input state change when building a plan.
@@ -139,8 +152,9 @@ private struct AndroidNativeMapper {
     }
     mutating func profile(_ source: AndroidSourceProfile) throws -> AndroidImportedProfile? {
         let count = source.pages.reduce(0) { $0 + $1.controls.count }
-        guard source.pages.count <= ControllerProfile.maximumPages, count <= 64 else {
-            issue(.archivedOnly, source.sourcePath, "This profile exceeds 32 pages or 64 controls. It remains archived in full rather than losing controls.")
+        let controlLimit = source.formatVersion >= 18 ? ControllerProfile.maximumControls : 64
+        guard source.pages.count <= ControllerProfile.maximumPages, count <= controlLimit else {
+            issue(.archivedOnly, source.sourcePath, "This profile exceeds \(ControllerProfile.maximumPages) pages or \(controlLimit) controls. It remains archived in full rather than losing controls.")
             return nil
         }
         let profileID = UUID()
@@ -259,9 +273,14 @@ private struct AndroidNativeMapper {
         let trackedReference = reference.withExportBaseline(baseline)
         profile.androidSources = [trackedReference]
         issue(.adaptation, source.sourcePath, source.value["swipeMode"] == nil
-              ? "Android global Swipe and Turbo settings are not part of this file. The iPhone copy starts with both off. Desktop outputs remain Practice-only."
-              : "The iPhone copy uses the saved Swipe option. Turbo starts off. Desktop outputs stay in Practice.")
-        return .init(profile: profile, source: trackedReference)
+              ? "This iPhone copy starts with Swipe and Turbo off. Try the controls in Practice before connecting."
+              : "The iPhone copy keeps the saved Swipe option and starts with Turbo off. Try the controls in Practice before connecting.")
+        let boost = try integer(source.value["aimStartBoostPercent"], 0)
+        guard (0...20).contains(boost) else { throw AndroidArchiveError("Aim start boost must be between 0 and 20 percent.") }
+        if boost > 0 {
+            issue(.adaptation, source.sourcePath, "Aim start boost for \(name) will be set to \(boost)% on this iPhone.")
+        }
+        return .init(profile: profile, source: trackedReference, aimStartBoostPercent: boost)
     }
 
     mutating func control(_ source: AndroidSourceControl, pageMap: [Data: UUID]) throws -> ProfileControl {
@@ -329,11 +348,19 @@ private struct AndroidNativeMapper {
                 c.autoTapEnabled = try bool(v["autoTapEnabled"])
                 c.macroModeEnabled = try bool(v["macroModeEnabled"])
                 c.autoTapIntervalMilliseconds = try integer(v["autoTapIntervalMs"], 100)
+                c.tapToHoldEnabled = try bool(v["tapToHoldEnabled"])
+                c.centerLeftStickBeforePress = try bool(v["centerLeftStickBeforePress"])
+                c.holdToLatchAimEnabled = try bool(v["holdToLatchAimEnabled"])
+                c.holdFiresImmediately = try bool(v["holdFiresImmediately"])
+                let double = try bool(v["doubleTapRepeatEnabled"])
+                let triple = try bool(v["tripleTapRepeatEnabled"])
+                guard !(double && triple) else { throw AndroidArchiveError("A button can use either double-tap or triple-tap repeat.") }
+                c.repeatGesture = triple ? .tripleTap : double ? .doubleTap : .off
                 c.buttonDirectional = try directionalButton(v["buttonDirectional"])
                 c.buttonAim = try buttonAim(v)
             }
             if c.isAdvancedButton {
-                issue(.adaptation, source.sourcePath, "Directional and Aim distances use iOS points. Android numeric tuning is retained and may need adjustment on the phone; mouse output remains Practice-only.")
+                issue(.adaptation, source.sourcePath, "Directional and Aim distances use iOS points. Check the sensitivity and distances in Practice on this phone.")
             }
         } else if kind.isStick {
             c.directionalEnabled = try bool(v["directionalMode"])
@@ -341,6 +368,9 @@ private struct AndroidNativeMapper {
                 boostThreshold: try number(v["boostThreshold"], 0.5), superBoostThreshold: try number(v["superBoostThreshold"], 0.75))
             if let repeatInterval = v["stickPlusRepeatIntervalMilliseconds"], repeatInterval != .null {
                 c.stickPlusRepeatIntervalMilliseconds = try integer(repeatInterval, 200)
+            }
+            if let edge = v["stickPlusEdgeRearmHysteresis"], edge != .null {
+                c.stickPlusEdgeRearmHysteresis = try number(edge, 0)
             }
             c.stickResponse = .init(mode: source.type == "CURVED_STICK" ? .perAxis : source.type == "RADIAL_CURVED_STICK" ? .radial : .linear,
                 sensitivity: try number(v["sensitivity"], 1))
@@ -545,7 +575,10 @@ private struct AndroidNativeMapper {
                 payload: try text(value["buttonAimAlternatePayload"], ""), payloadTiming: try timing(value["buttonAimAlternatePayloadTiming"]),
                 resetHoldMilliseconds: try integer(value["buttonAimAlternateResetHoldDurationMs"], 2000),
                 baseUnlatchDelayMilliseconds: try integer(value["buttonAimAlternateBaseUnlatchDelayMs"], 0),
-                displayName: try text(value["buttonAimAlternateDisplayName"], ""), tuning: try aimTuning(value, prefix: "buttonAimAlternate")))
+                displayName: try text(value["buttonAimAlternateDisplayName"], ""), tuning: try aimTuning(value, prefix: "buttonAimAlternate")),
+            stickInputMapping: try .fromAndroid(text(value["buttonAimStickInputMapping"], "STANDARD")),
+            invertX: try bool(value["buttonAimInvertX"]),
+            nitroPayload: try text(value["buttonAimNitroPayload"], ""))
     }
 
     private struct FittedGeometry { let position: NormalizedControlPosition; let width: Double; let height: Double }

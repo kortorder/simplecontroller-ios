@@ -50,15 +50,22 @@ struct ControlPresetPickerView: View {
     @ViewBuilder private func applyChoices(_ entry: SettingsPreset) -> some View {
         switch entry.value {
         case let .stickDirectional(preset):
-            Text("Copies direction actions, thresholds and Extended Boost. Sensitivity, response curve, auto-center and this control's Stick+ repeat choice stay as they are.")
+            Text("Copies direction actions, thresholds, edge reactivation and Extended Boost. This stick keeps its sensitivity, response curve, auto-center and repeat settings.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Apply settings; keep current mode") { apply { try preset.apply(to: &$0, scope: .settingsOnly) } }
             Button(preset.mode == .directional ? "Apply settings and use Directional mode" : "Apply settings and use Stick+") {
                 apply { try preset.apply(to: &$0, scope: .settingsAndMode) }
             }
         case let .buttonAim(preset):
-            Text("Tuning only changes Base and Alternate aiming feel. Complete also replaces payloads, Hold Toggle, timing and Alternate behavior. Both enable Button Aim and turn off Auto-Tap.")
+            Text("Aiming feel copies movement settings. Complete also replaces button gestures, actions, timing, aim lock and Alternate behavior. Both enable Button Aim and turn off Auto-Tap and Macro Mode.")
                 .font(.footnote).foregroundStyle(.secondary)
+            if preset.holdToLatchAimEnabled {
+                Text("Choose complete settings to keep aiming after you lift. Double-tap to exit aim.")
+                    .font(.footnote)
+            } else if preset.settings.stickInputMapping == .driveAndBrake {
+                Text("Choose complete settings to add Drive + Brake and any saved double-tap action.")
+                    .font(.footnote)
+            }
             Button("Apply aiming feel only") { apply { try preset.apply(to: &$0, scope: .tuningOnly) } }
             Button("Apply complete Button Aim settings") { apply { try preset.apply(to: &$0, scope: .complete) } }
         case let .touchAimManual(preset):

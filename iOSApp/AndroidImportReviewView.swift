@@ -31,6 +31,10 @@ struct AndroidImportReviewView: View {
                         ForEach(preview.plan.profiles, id: \.profile.id) { item in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.profile.name)
+                                if item.aimStartBoostPercent > 0 {
+                                    Text("Aim start boost \(item.aimStartBoostPercent)% on this copy")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text("\(item.profile.pages.count) \(item.profile.pages.count == 1 ? "page" : "pages") · \(item.profile.controls.count) \(item.profile.controls.count == 1 ? "control" : "controls")")
                                     .font(.caption).foregroundStyle(.secondary)
                             }

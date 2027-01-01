@@ -14,6 +14,26 @@ func runAndroidPresetClientChecks(require: (Bool, String) -> Void,
             automaticTimer: false, persistSettings: true,
             androidArchiveDirectory: root.appendingPathComponent(folder, isDirectory: true))
     }
+    // Use the same on-disk preference path as a real iPhone with isolated test folders.
+    let gestureDefaults = freshDefaults()
+    func gestureModel() -> ProfileControllerViewModel {
+        ProfileControllerViewModel(defaults: gestureDefaults, transport: ProfileCheckTransport(),
+            automaticTimer: false, persistSettings: true, androidArchiveDirectory: root.appendingPathComponent("g18-originals"),
+            profileStorageDirectory: root.appendingPathComponent("g18-library"))
+    }
+    let imported = gestureModel()
+    let oldID = imported.library.activeProfileID
+    imported.setAimStartBoost(7)
+    let gestures = Data(#"{"formatVersion":18,"aimStartBoostPercent":12,"homePageId":"p","pages":[{"id":"p","name":"Drive","controls":[{"id":"a","type":"BUTTON","x":25,"y":22,"w":80,"h":80,"payload":"X360A","holdToggle":true,"holdFiresImmediately":true}]}]}"#.utf8)
+    let gesturePreview = try AndroidImportPreview.prepare(gestures, displayName: "Drive.json")
+    require(imported.aimStartBoost == 7 && imported.library.activeProfileID == oldID, "Preview keeps active aim preference")
+    require(imported.importAndroid(gesturePreview), "Import Android 18 with immediate hold and aim boost")
+    let newID = imported.library.profiles.last!.id
+    require(newID != oldID && imported.aimStartBoost == 7 && imported.library.activeProfileID == oldID, "Import keeps active aim preference")
+    let opened = gestureModel()
+    require(opened.selectProfile(newID) && opened.aimStartBoost == 12, "Reopen the imported profile with its own saved aim preference")
+    require(opened.library.activeProfile.controls.first?.holdFiresImmediately == true, "Reopened gesture survived")
+    require(opened.selectProfile(oldID) && opened.aimStartBoost == 7, "Switching back retains the original aim preference")
     func folderExists(_ folder: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(folder).path) }
     func backup(profileCount: Int = 2, oversizedProfile: Bool = false, presetName: String = "Saved movement") -> Data {
         let directionalCommands = [("up", "W"), ("right", "D"), ("down", "S"), ("left", "A")].flatMap { direction, key in

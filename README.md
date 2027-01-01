@@ -2,7 +2,7 @@
 
 Build a controller around the movements you find comfortable. Put buttons within reach, move and jump with one finger, or steer and brake without lifting. Start in **Practice** on your iPhone. You can build and test a layout without a console, receiver or account.
 
-**iPhone source version 1.0.18 (build 57)** · iOS 17 or later. The [US App Store listing](https://apps.apple.com/us/app/simple-controller/id6834564165) shows the version Apple currently offers. The source here may be newer.
+**iPhone source version 1.0.19 (build 58)** · iOS 17 or later. The [US App Store listing](https://apps.apple.com/us/app/simple-controller/id6834564165) shows the version Apple currently offers. The source here may be newer.
 
 [Beginner video • 3:30](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-Beginner-Guide.mp4) · [30-second preview](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-App-Store-Preview.mp4) · [Setup FAQ](FAQ.txt) · [Downloads](https://github.com/kortorder/simplecontroller-ios/releases) · [Android app](https://github.com/kortorder/simplecontroller-android)
 
@@ -125,9 +125,19 @@ Drag the actions toolbar by its **four-way arrow**. Tap **… → Vertical toolb
 
 ## Backups and compatibility
 
-Use **Profiles → Export all profiles** before changing devices or testing a different build. Keep that file private. Each profile supports up to 128 controls. The app reads older backups and writes the format your features require. **Triple tap** uses native library format 29. Use this version or newer to open a backup that includes it. Older iPhone builds may reject newer features.
+Choose **Profiles → Export all profiles** to back up your iPhone before changing devices. Keep that file private. Each iPhone profile supports up to 128 controls.
 
-Use **Import iPhone profiles** for native backups or **Import Android profiles** for supported Android files. The original Android file remains available. Edited export flags options Android cannot represent. Android’s community preview has its own interface and gesture options.
+### Bring over an Android controller
+
+1. On Android, open **All controls → Profiles**. Hold the profile name and choose **Export to file**, or use **Export all profiles** to include your saved presets. Save the JSON file to a place you can reach in Files on your iPhone.
+2. On iPhone, open **Profiles → Import Android profiles**. Choose the file and check the preview. The preview shows how many profiles, controls and presets will be added and lists any settings that can only stay in the original.
+3. Confirm the import. Select the new copy and try it in **Practice**. Importing leaves your existing profiles and active selection in place. Review button sizes, steering and aim sensitivity before connecting.
+
+To try it without an Android device, save the [One-finger demo JSON](https://github.com/kortorder/simplecontroller-android/releases/download/v0.25.0-preview11/One-finger-demo.simplecontroller-profile.json) in Files and start at step 2. On Walk, try a quick tap, hold to lock, or tap three times to repeat. Tap once to stop. On Drive, touch Drive + Brake, move sideways to steer, then move vertically to brake and steer. Double-tap for the assigned nitro input.
+
+Build 58 reads Android profile format 18 from Android build 33. It supports immediate or delayed Hold Toggle, tap toggles, double and triple tap repeat, aim locking, centering before a pickup, steering transforms, nitro, live auto-center, Stick+ rearm distance and compatible saved presets. Aim start boost is stored for each imported copy on this phone. Android touch calibration stays with the original device.
+
+**Sending edits back** — Open the **…** menu beside an imported profile and choose **Export Android copy with edits**. Review the result before sharing it. You can also export the preserved original unchanged. Older Android templates have fewer options. Keep a native backup for iPhone-only settings. Some new settings require iPhone library format 30. Android build 33 reads native iPhone backups through format 29, so use the Android export for those transfers.
 
 ## Build on a Mac
 

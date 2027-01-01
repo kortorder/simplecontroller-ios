@@ -1108,13 +1108,18 @@ public struct ProfileInputEngine: Sendable {
             rings[id]?.advance(to: time, environment: environment)
         }
     }
+    private func pressedByContact(_ contact: Contact, id: UUID, control: ProfileControl) -> Bool {
+        guard control.kind == .button, !control.autoTapEnabled, !usesImmediateToggle(id) else { return false }
+        if usesHoldToggle(id) { return control.holdFiresImmediately && !contact.suppressToggle }
+        return !(control.usesTapRepeat && contact.suppressToggle)
+    }
+
     private func activeButtonIDs() -> Set<UUID> {
         // The Focus latch tracks the last requested mode, not a sustained USB press.
         var active = latchedControls.union(accessibilityDeadlines.keys).subtracting(focusToggleIDs)
         for contact in contacts.values {
-            if let id = contact.control, let control = controls[id], control.kind == .button,
-               !control.autoTapEnabled, !usesHoldToggle(id), !usesImmediateToggle(id),
-               !(control.usesTapRepeat && contact.suppressToggle) { active.insert(id) }
+            if let id = contact.control, let control = controls[id],
+               pressedByContact(contact, id: id, control: control) { active.insert(id) }
         }
         return active.filter { controls[$0]?.kind == .button && controls[$0]?.isLocalAction == false && controls[$0]?.isAdvancedButton == false && controls[$0]?.macroModeEnabled == false }
     }
@@ -1503,7 +1508,7 @@ public struct ProfileInputEngine: Sendable {
         for contact in contacts.values {
             guard let id = contact.control, let control = controls[id] else { continue }
             if contact.ownsStick { positions[id] = contact.travel.clampedPosition; active.insert(id) }
-            else if control.kind == .recenter || (control.kind == .button && !control.autoTapEnabled && !usesHoldToggle(id) && !usesImmediateToggle(id) && !(control.usesTapRepeat && contact.suppressToggle)) { active.insert(id) }
+            else if control.kind == .recenter || pressedByContact(contact, id: id, control: control) { active.insert(id) }
         }
         active.formUnion(retainedSticks.keys)
         active.formUnion(touchpads.active)

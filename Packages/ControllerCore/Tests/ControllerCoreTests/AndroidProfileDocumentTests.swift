@@ -187,7 +187,7 @@ final class AndroidProfileDocumentTests: XCTestCase {
     }
 
     func testFutureInvalidAndNonIntegerProfileVersionsAreRejected() {
-        for version in ["0", "18", "-1", "1.0", "1e0", "true", "null", "\"5\"", "999999999999999999999999"] {
+        for version in ["0", "19", "-1", "1.0", "1e0", "true", "null", "\"5\"", "999999999999999999999999"] {
             XCTAssertThrowsError(try parse(profile(version: version)), version)
         }
     }
@@ -206,7 +206,7 @@ final class AndroidProfileDocumentTests: XCTestCase {
         XCTAssertThrowsError(try parse(backup(extra: ",\"touchAimCalibrations\":[{\"id\":\"s\",\"name\":\"S\",\"schemaVersion\":6}]")))
         XCTAssertThrowsError(try parse(backup(extra: ",\"buttonAimProfiles\":false")))
         XCTAssertThrowsError(try parse(backup(extra: ",\"touchAimManualProfiles\":[{}]")))
-        XCTAssertThrowsError(try parse(backup().replacingOccurrences(of: "\"formatVersion\":5", with: "\"formatVersion\":18")))
+        XCTAssertThrowsError(try parse(backup().replacingOccurrences(of: "\"formatVersion\":5", with: "\"formatVersion\":19")))
     }
 
     func testBackupMissingActiveAndDuplicateNamesAreRejected() {

@@ -1,6 +1,6 @@
 SIMPLE CONTROLLER | BEGINNER AND CONNECTION FAQ
-December 31, 2026
-iPhone source 1.0.18 (57) and Android community preview 0.24.1-preview10 (32)
+January 1, 2027
+iPhone source 1.0.19 (58) and Android community preview 0.25.0-preview11 (33)
 
 GET STARTED
 
@@ -37,7 +37,7 @@ Android installation instructions
 https://github.com/kortorder/simplecontroller-android
 
 Signed Android APK for Android 7 or newer
-https://github.com/kortorder/simplecontroller-android/releases/download/v0.24.1-preview10/SimpleController-Android-0.24.1-preview10.apk
+https://github.com/kortorder/simplecontroller-android/releases/download/v0.25.0-preview11/SimpleController-Android-0.25.0-preview11.apk
 
 Free receiver for Windows and Mac
 https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/PC-Receiver.zip
@@ -184,7 +184,7 @@ keyboard and mouse are unavailable through ordinary XAC USB firmware.
 WHY DID THE PICO STOP CONNECTING?
 
 Can my iPhone find the Pico after the router changes its address?
-Yes, with iPhone app 1.0.18 and phone Pico firmware 0.25.1 built with
+Yes, with iPhone app 1.0.18 or later and phone Pico firmware 0.25.1 built with
 --app-discovery. The bridge announces itself using Bonjour on your local Wi-Fi.
 
 1. Look in the router's device list for the PHONE Pico's Wi-Fi MAC address.
@@ -203,14 +203,19 @@ Yes, with iPhone app 1.0.18 and phone Pico firmware 0.25.1 built with
 Phone Pico setup and identifier help
 https://github.com/kortorder/simplecontroller-pico-wifi-bridge#connect-an-iphone
 
-What if I have Android, older firmware or no discovery response?
+Can my Android phone find the Pico automatically?
+Yes. With community build 33 and compatible phone firmware, open Bridge menu
+→ Connection settings → Pico W / Xbox bridge (SCX2). Turn on Find my Pico
+automatically and enter the phone board's Wi-Fi ID. Use port 42736.
+
+What if I have older firmware or discovery fails?
 Use a manual IPv4 address. On iPhone, turn off Find my Pico automatically if
 shown. Check the phone Pico in your router's device list or use the bridge
 project's discovery helper on the same network while the app is disconnected.
 Enter the current phone Pico address and port 42736. On Android choose Bridge
 menu → Connection settings → Pico W / Xbox bridge (SCX2) and tap Connect.
 On iPhone choose Save and connect. A router address reservation can keep that
-address stable. Android preview 10 does not have the iPhone's Bonjour lookup.
+address stable.
 
 What else should I check?
 Check power to the XAC and the Pico's data cable first. Verify that the phone
@@ -226,7 +231,7 @@ releases the phone controls. Held actions never resume on their own.
 
 • iPhone can reconnect to the saved destination when reopened. Disconnect
   pauses retries for this visit. Choose Practice to stay offline after relaunch.
-• Android preview 10 can reconnect to the Pico if you return in less than five
+• Android preview 11 can reconnect to the Pico if you return in less than five
   minutes. After five minutes, use Connect again. Disconnect and Practice
   cancel automatic reconnection.
 
@@ -360,21 +365,40 @@ How do I combine controls?
 • Center stops retained stick movement. On iPhone, Edit → Add → Auto-center
   toggle lets you switch between returning to center and keeping a position.
 
-Are the two apps identical?
-They share many controller features, starters and receiver choices. Android
-preview 10 has its own interface and picture guide. The newer iPhone options
-for tap count, Drive + Brake, per-profile aim boost and finding the phone
-Pico automatically are specific to iPhone. The videos show the iPhone interface
-and may show an earlier version. Use the written setup steps for newer options.
+HOW DO I MOVE A CONTROLLER FROM ANDROID TO IPHONE?
+
+1. On Android open All controls → Profiles. Hold the profile name and choose
+   Export to file, or use Export all profiles to include saved presets.
+2. Transfer the JSON file to Files on your iPhone. Open Simple Controller,
+   choose Profiles → Import Android profiles, and select the file.
+3. Read the preview. It lists controls or options that will stay in the
+   original only. Confirm the import, choose the new copy and try it in
+   Practice. Your existing profiles and current selection stay in place.
+
+What is new in build 58?
+The iPhone app can read Android build 33 profiles in format 18. This includes
+tap toggles, double or triple tap repeat, Hold Toggle that presses immediately,
+Aim lock, centering before a press, vertical and combined steering, nitro,
+live auto-center and Stick+ rearm settings. Compatible Button Aim and Stick+
+presets also transfer. A profile can contain up to 128 controls. Aim start
+boost applies to the imported copy. Recheck reach and touch calibration on
+your own phone. Unusual timings may stay in the original only.
+
+Can I try this without an Android device?
+Save this file to Files on iPhone, then start at step 2.
+https://github.com/kortorder/simplecontroller-android/releases/download/v0.25.0-preview11/One-finger-demo.simplecontroller-profile.json
+
+How can I send my changes back?
+Tap the three dots beside the imported profile and choose Export Android
+copy with edits. Review warnings. You can also export the preserved original
+unchanged. Older source files have fewer supported options.
 
 How do I protect my layout?
-Install a matching app update over the current copy. Do not uninstall first.
-Back up your profiles before changing devices or trying a different build.
-On iPhone choose Profiles → Export all profiles. Native backups using triple
-tap require format 29 support. Use this version or newer to open them. Use
-Import Android profiles for supported Android documents. An Android original
-can be exported unchanged. Some iPhone edits cannot be exported to Android.
-The signed Android community app is separate from the original Android app.
+Update over your current app. Keep it installed. Use Profiles → Export all
+profiles on iPhone before changing devices. Keep the backup private. Native
+backups containing immediate Hold Toggle or a saved aim lock preset may
+require iPhone format 30. Android build 33 reads iPhone formats 20–29, so
+use the Android export option to send these edited profiles back.
 
 Where can I ask for help?
 Include the app version, connection mode, hardware and the failing step.

@@ -70,7 +70,10 @@ struct AndroidSettingsPresetImport {
                 control = try control.androidReplacing([key], with: value)
             }
             let page = AndroidFloatingConversion.object(["id": .string("p"), "name": .string("Main"), "controls": .array([control])])
-            let version = max(10, AndroidTimingFormat.timingVersion(control))
+            // The Android preset schema differs from the enclosing profile format.
+            // Directional schema 7 can contain edge rearm and local auto-center actions.
+            let schema = try source["schemaVersion"].map { try integer($0) } ?? 2
+            let version = schema >= 7 ? 18 : max(10, AndroidTimingFormat.timingVersion(control))
             let root = AndroidFloatingConversion.object(["formatVersion": .number(.init(String(version))), "homePageId": .string("p"), "pages": .array([page])])
             let document = try AndroidProfileDocument.parse(root.encodedData())
             // This synthetic control document has no settings libraries, so conversion terminates here.
@@ -91,13 +94,21 @@ struct AndroidSettingsPresetImport {
             guard schema >= 5 || (!cancel && !rearm), schema >= 4 || (tuning.output != .gameMouse && alternateTuning.output != .gameMouse) else {
                 throw AndroidArchiveError("The Button Aim preset declares an older schema than its saved behavior requires.")
             }
+            // Build 33 stores these alongside base/alternate tuning, outside actions.
+            let mapping = try ButtonAimStickInputMapping.fromAndroid(source["stickInputMapping"].map { try text($0) } ?? "STANDARD")
+            let invertX = try boolean(source["invertX"], fallback: false)
+            let nitro = try source["nitroPayload"].map { try text($0) } ?? ""
+            let holdToLatch = try boolean(source["holdToLatchAimEnabled"], fallback: false)
             let settings = try ButtonAimSettings(enabled: true, payloadTiming: timing(actions["payloadTiming"]),
                 releaseDelayMilliseconds: integer(actions["releaseDelayMs"]), cancelOnBoundaryExit: cancel,
                 rearmOnBoundaryReturn: rearm, tuning: tuning,
                 alternate: .init(enabled: boolean(actions["oneShotAlternateEnabled"]), payload: text(actions["alternatePayload"]),
                     payloadTiming: timing(actions["alternatePayloadTiming"]), resetHoldMilliseconds: integer(actions["alternateResetHoldDurationMs"]),
-                    baseUnlatchDelayMilliseconds: integer(actions["alternateBaseUnlatchDelayMs"]), displayName: text(actions["alternateDisplayName"]), tuning: alternateTuning))
-            let value = try ButtonAimPreset(payload: text(actions["payload"]), buttonBehavior: .init(holdToggle: boolean(actions["holdToggle"]), holdMilliseconds: integer(actions["holdDurationMs"])), settings: settings)
+                    baseUnlatchDelayMilliseconds: integer(actions["alternateBaseUnlatchDelayMs"]), displayName: text(actions["alternateDisplayName"]), tuning: alternateTuning),
+                stickInputMapping: mapping, invertX: invertX, nitroPayload: nitro)
+            let value = try ButtonAimPreset(payload: text(actions["payload"]),
+                buttonBehavior: .init(holdToggle: boolean(actions["holdToggle"]), holdMilliseconds: integer(actions["holdDurationMs"])),
+                settings: settings, holdToLatchAimEnabled: holdToLatch)
             try value.validate(); return .buttonAim(value)
         case "floatingBoostProfiles":
             guard let first = source["boost1"], let second = source["boost2"] else { throw AndroidArchiveError("Both saved Boost stages are required.") }

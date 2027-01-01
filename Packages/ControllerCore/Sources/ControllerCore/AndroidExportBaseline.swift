@@ -66,7 +66,7 @@ public struct AndroidSourceExportBaseline: Codable, Equatable, Sendable {
         func hash(_ value: String) -> Bool { value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
         guard (1...Self.currentVersion).contains(version), (version >= 2 || zones.isEmpty), hash(originalSHA256), hash(profileNameDigest), hash(runtimeOptionsDigest),
               sourceProfilePath.utf8.count <= 8_192, homePageToken.utf8.count <= 8_256,
-              pages.count <= 32, controls.count <= 64, zones.count <= 2048,
+              pages.count <= ControllerProfile.maximumPages, controls.count <= ControllerProfile.maximumControls, zones.count <= 2048,
               Set(zones.map(\.sourcePath)).count == zones.count,
               Set(pages.map(\.sourcePath)).count == pages.count, Set(controls.map(\.sourcePath)).count == controls.count else {
             throw AndroidArchiveError("Invalid Android export baseline.")
@@ -74,7 +74,8 @@ public struct AndroidSourceExportBaseline: Codable, Equatable, Sendable {
         let pagePaths = Set(pages.map(\.sourcePath)), controlPaths = Set(controls.map(\.sourcePath))
         for page in pages {
             guard hash(page.nameDigest), page.sourcePath.utf8.count <= 8_192,
-                  page.portraitControlPaths.count <= 64, page.landscapeControlPaths.count <= 64,
+                  page.portraitControlPaths.count <= ControllerProfile.maximumControls,
+                  page.landscapeControlPaths.count <= ControllerProfile.maximumControls,
                   Set(page.portraitControlPaths).isSubset(of: controlPaths), Set(page.landscapeControlPaths).isSubset(of: controlPaths) else {
                 throw AndroidArchiveError("Invalid Android page export baseline.")
             }
@@ -105,7 +106,8 @@ public struct AndroidSourceExportBaseline: Codable, Equatable, Sendable {
                   let page = originalProfile.pages.first(where: { $0.controls.contains { $0.sourcePath == binding.sourcePath } }),
                   let p = profile.portrait.first(where: { $0.id == native.id }),
                   let l = profile.landscape.first(where: { $0.id == native.id }) else { throw AndroidArchiveError("Incomplete import baseline binding.") }
-            let fields = try AndroidExportProjection.fields(native, profile: profile, source: source)
+            let fields = try AndroidExportProjection.fields(native, profile: profile, source: source,
+                interactive: originalProfile.formatVersion >= 18)
             controls.append(.init(sourcePath: binding.sourcePath, pageSourcePath: page.sourcePath,
                 fieldDigests: try fields.mapValues(androidExportDigest),
                 portrait: try geometry(originalControl, page: page, orientation: .portrait, canvas: portrait, native: native, position: p.position),
@@ -267,7 +269,10 @@ enum AndroidExportProjection {
     static func comparisonDigests(_ baseline: AndroidControlExportBaseline, native: ProfileControl,
                                   original: AndroidSourceControl?) throws -> [String: String] {
         var values = baseline.fieldDigests
-        for (key, value) in additiveMigrationDefaults where values[key] == nil { values[key] = try androidExportDigest(value) }
+        for (key, value) in additiveMigrationDefaults where values[key] == nil {
+            if key == "macroModeEnabled", native.kind != .button { continue }
+            values[key] = try androidExportDigest(value)
+        }
         if values["stickPlusMode"] != nil && values["stickPlusRepeatIntervalMilliseconds"] == nil {
             values["stickPlusRepeatIntervalMilliseconds"] = try androidExportDigest(.null)
         }
@@ -331,7 +336,7 @@ enum AndroidExportProjection {
         .array([.bool(profile.turboEnabled), .number(.init(String(profile.turboIntervalMilliseconds))), .string(profile.swipeMode.rawValue)])
     }
     static func fields(_ control: ProfileControl, profile: ControllerProfile, source: AndroidProfileSourceReference,
-                       pageTokens: [UUID: String] = [:]) throws -> [String: AndroidJSONValue] {
+                       interactive: Bool, pageTokens: [UUID: String] = [:]) throws -> [String: AndroidJSONValue] {
         var fields: [String: AndroidJSONValue] = ["name": .string(control.name), "swipeActivate": .bool(control.swipeActivationEnabled)]
         func num(_ key: String, _ value: Double) throws { fields[key] = try androidExportNumber(value) }
         func text(_ key: String, _ value: String) { fields[key] = .string(value) }
@@ -349,6 +354,27 @@ enum AndroidExportProjection {
             flag("holdToggle", control.buttonBehavior.holdToggle); try num("holdDurationMs", Double(control.buttonBehavior.holdMilliseconds))
             flag("macroModeEnabled", control.macroModeEnabled)
             flag("autoTapEnabled", control.autoTapEnabled); try num("autoTapIntervalMs", Double(control.autoTapIntervalMilliseconds))
+            // Only format 18 baselines track these fields. Older archived imports retain their
+            // original digests, even when the user copies a button or edits an unrelated setting.
+            if interactive {
+                flag("tapToHoldEnabled", control.tapToHoldEnabled)
+                flag("doubleTapRepeatEnabled", control.repeatGesture == .doubleTap)
+                flag("tripleTapRepeatEnabled", control.repeatGesture == .tripleTap)
+                flag("centerLeftStickBeforePress", control.centerLeftStickBeforePress)
+                flag("holdToLatchAimEnabled", control.holdToLatchAimEnabled)
+                flag("holdFiresImmediately", control.holdFiresImmediately)
+                flag("buttonAimInvertX", control.buttonAim.invertX)
+                switch control.buttonAim.stickInputMapping {
+                case .standard: text("buttonAimStickInputMapping", "STANDARD")
+                case .verticalToHorizontal: text("buttonAimStickInputMapping", "VERTICAL_TO_HORIZONTAL")
+                case .driveAndBrake: text("buttonAimStickInputMapping", "DRIVE_AND_BRAKE")
+                }
+                let nitro = try ControllerPayloadProgram.parse(control.buttonAim.nitroPayload)
+                text("buttonAimNitroPayload", androidStickClicks(nitro.source))
+                if !control.isFloatingAction, let payload = fields["payload"]?.stringValue {
+                    text("payload", androidStickClicks(payload))
+                }
+            }
             text("pageAction", "NONE"); text("pageTargetId", "")
             flag("buttonDirectional/enabled", control.buttonDirectional.enabled)
             for direction in StickDirection.allCases {
@@ -374,6 +400,9 @@ enum AndroidExportProjection {
             text("type", control.stickResponse.mode == .linear ? "STICK" : control.stickResponse.mode == .perAxis ? "CURVED_STICK" : "RADIAL_CURVED_STICK")
             text("payload", control.kind == .leftStick ? "STICK_L" : "STICK_R")
             fields["stickPlusRepeatIntervalMilliseconds"] = control.stickPlusRepeatIntervalMilliseconds.map { .number(.init(String($0))) } ?? .null
+            if interactive {
+                fields["stickPlusEdgeRearmHysteresis"] = try control.stickPlusEdgeRearmHysteresis.map(androidExportNumber) ?? .null
+            }
             try num("sensitivity", control.stickResponse.sensitivity); flag("autoCenter", control.stickBehavior.autoCenter)
             flag("directionalMode", control.directionalEnabled); flag("stickPlusMode", control.stickBehavior.stickPlusEnabled)
             try num("boostThreshold", control.stickBehavior.boostThreshold); try num("superBoostThreshold", control.stickBehavior.superBoostThreshold)
@@ -427,6 +456,12 @@ enum AndroidExportProjection {
             }
         }
         return fields
+    }
+    // The Android Focus, Scope and nitro recognizers require LS/RS even when the
+    // iPhone payload parser canonicalized them to LSC/RSC. Keep any timing suffix.
+    private static func androidStickClicks(_ canonical: String) -> String {
+        canonical.replacingOccurrences(of: "X360LSC", with: "X360LS")
+            .replacingOccurrences(of: "X360RSC", with: "X360RS")
     }
     private static func tuning(_ tuning: ButtonAimTuning, prefix: String) throws -> [String: AndroidJSONValue] {
         let output: String

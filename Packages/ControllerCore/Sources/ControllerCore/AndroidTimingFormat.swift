@@ -63,12 +63,40 @@ enum AndroidTimingFormat {
         return version
     }
 
+    private static let interactiveFlags = [
+        "tapToHoldEnabled", "doubleTapRepeatEnabled", "tripleTapRepeatEnabled",
+        "centerLeftStickBeforePress", "holdToLatchAimEnabled", "holdFiresImmediately", "buttonAimInvertX"
+    ]
+    private static let centerCommands: Set<String> = [
+        "AUTO_CENTER", "AUTO_CENTER_TOGGLE", "AUTO_CENTER_ON", "AUTO_CENTER_OFF"
+    ]
+
+    private static func hasCenterAction(_ value: AndroidJSONValue) -> Bool {
+        if let list = value.arrayValue { return list.contains(where: hasCenterAction) }
+        guard let object = value.objectValue else { return false }
+        for member in object.members {
+            if payloadKeys.contains(member.name), let command = member.value.stringValue,
+               centerCommands.contains(command.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) { return true }
+            if hasCenterAction(member.value) { return true }
+        }
+        return false
+    }
+
+    static func needsGestureFormat(_ control: AndroidJSONValue) -> Bool {
+        interactiveFlags.contains { control[$0] == .bool(true) } ||
+            control["stickPlusEdgeRearmHysteresis"].map { $0 != .null } == true ||
+            (control["buttonAimStickInputMapping"]?.stringValue ?? "STANDARD") != "STANDARD" ||
+            !(control["buttonAimNitroPayload"]?.stringValue ?? "").isEmpty || hasCenterAction(control)
+    }
+
     static func required(for profile: AndroidJSONValue) -> Int {
+        if let boost = profile["aimStartBoostPercent"]?.numberValue?.rawValue, boost != "0" { return 18 }
         var version = timingVersion(profile)
         if profile["safeControlArea"] == .bool(true) ||
             profile["swipeMode"]?.stringValue.map({ $0 != "OFF" }) == true { version = max(version, 11) }
         for page in profile["pages"]?.arrayValue ?? [] {
             for control in page["controls"]?.arrayValue ?? [] {
+                if needsGestureFormat(control) { return 18 }
                 if control["circularButton"] == .bool(true) ||
                     control["stickPlusRepeatIntervalMilliseconds"].map({ $0 != .null }) == true {
                     version = max(version, 11)
@@ -108,6 +136,12 @@ enum AndroidTimingFormat {
     }
 
     static func requiredPresetSchema(for entry: AndroidJSONValue, library: String) -> Int {
+        if library == "buttonAimProfiles",
+           (entry["stickInputMapping"]?.stringValue ?? "STANDARD") != "STANDARD" ||
+            entry["invertX"] == .bool(true) || entry["holdToLatchAimEnabled"] == .bool(true) ||
+            !(entry["nitroPayload"]?.stringValue ?? "").isEmpty { return 10 }
+        if library == "stickDirectionalProfiles", let settings = entry["settings"],
+           settings["stickPlusEdgeRearmHysteresis"].map({ $0 != .null }) == true || hasCenterAction(settings) { return 7 }
         let profileVersion = timingVersion(entry, stageTuning: library == "touchAimManualProfiles")
         if profileVersion >= 14 {
             let first: Int

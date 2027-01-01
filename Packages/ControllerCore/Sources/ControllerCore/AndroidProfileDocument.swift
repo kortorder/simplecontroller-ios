@@ -103,7 +103,7 @@ public struct AndroidSourceSettingsLibrary: Equatable, Sendable {
 }
 
 /// Read-only structural/archive validation. This does not execute, repair, or convert Android controls.
-/// Matches the community Android 0.18 transfer envelopes and timing gates from upstream d6e20f6.
+/// Reads Android community transfers through profile format 18 (build 33).
 public struct AndroidProfileDocument: Equatable, Sendable {
     public enum Kind: String, Sendable { case legacyControls, rawProfile, singleTransfer, allProfilesBackup }
     public static let maximumBytes = 25 * 1024 * 1024
@@ -201,7 +201,7 @@ public struct AndroidProfileDocument: Equatable, Sendable {
 
 private struct AndroidProfileInspection {
     var diagnostics: [AndroidProfileDiagnostic] = []
-    static let libraryVersions: [(String, Int)] = [("touchAimCalibrations", 5), ("touchAimManualProfiles", 5), ("buttonAimProfiles", 9), ("stickDirectionalProfiles", 6), ("floatingBoostProfiles", 7), ("floatingRingPresets", 8)]
+    static let libraryVersions: [(String, Int)] = [("touchAimCalibrations", 5), ("touchAimManualProfiles", 5), ("buttonAimProfiles", 10), ("stickDirectionalProfiles", 7), ("floatingBoostProfiles", 7), ("floatingRingPresets", 8)]
     mutating func add(_ kind: AndroidProfileDiagnostic.Kind, _ path: String, _ message: String) { diagnostics.append(.init(kind: kind, sourcePath: path, message: message)) }
     func string(_ value: AndroidJSONValue?, path: String) throws -> String {
         guard case let .string(result)? = value else { throw AndroidProfileDocumentError("Expected a string.", sourcePath: path) }; return result
@@ -234,7 +234,12 @@ private struct AndroidProfileInspection {
     }
     mutating func profile(_ value: AndroidJSONValue?, path: String, name: String) throws -> AndroidSourceProfile {
         let fields = try object(value, path: path)
-        let version = try version(fields["formatVersion"], maximum: 17, defaultValue: 2, path: path + "/formatVersion")
+        let version = try version(fields["formatVersion"], maximum: 18, defaultValue: 2, path: path + "/formatVersion")
+        if let boost = fields["aimStartBoostPercent"] {
+            guard let raw = boost.numberValue?.rawValue, let percent = Int(raw), (0...20).contains(percent) else {
+                throw AndroidProfileDocumentError("Aim start boost must be a whole number from 0 to 20.", sourcePath: path + "/aimStartBoostPercent")
+            }
+        }
         let required = AndroidTimingFormat.required(for: .object(fields))
         guard version >= required else {
             throw AndroidProfileDocumentError("These control settings require Android profile format \(required).", sourcePath: path + "/formatVersion")
@@ -270,13 +275,16 @@ private struct AndroidProfileInspection {
             throw AndroidProfileDocumentError("Multiple pages without IDs make source references ambiguous.", sourcePath: path + "/pages")
         }
         if home == nil || !pageIDs.contains(Data((home ?? "").utf8)) { add(.sourceRepairNeeded, path + "/homePageId", "Home page is missing or unresolved; the source is unchanged.") }
-        unknown(fields, known: ["formatVersion", "homePageId", "pages", "swipeMode", "safeControlArea"], path: path)
+        unknown(fields, known: ["formatVersion", "homePageId", "pages", "swipeMode", "safeControlArea", "aimStartBoostPercent"], path: path)
         add(.mappingRequired, path, "Android pixels, payloads and settings require explicit native mapping; parsing does not make this profile playable.")
         return .init(sourcePath: path, name: name, formatVersion: version, homePageID: home, pages: pages, value: .object(fields))
     }
     mutating func inspectControls(_ values: [AndroidJSONValue], path: String, formatVersion: Int, hasGeometry: Bool) throws -> [AndroidSourceControl] {
         var ids: Set<Data> = []
         return try values.enumerated().map { index, value in
+            if formatVersion < 18 && AndroidTimingFormat.needsGestureFormat(value) {
+                throw AndroidProfileDocumentError("These controls require Android profile format 18.", sourcePath: path + "/\(index)")
+            }
             let item = try control(value, path: path + "/\(index)")
             if item.sourceID.isEmpty || !ids.insert(Data(item.sourceID.utf8)).inserted {
                 guard formatVersion < 3, !hasGeometry else {
@@ -312,6 +320,11 @@ private struct AndroidProfileInspection {
             guard case .bool? = fields[key] else { throw AndroidProfileDocumentError("Expected a Boolean.", sourcePath: path + "/" + key) }
         }
         for key in Self.numberFields where fields[key] != nil { try number(fields[key], path: path + "/" + key) }
+        if let field = fields["stickPlusEdgeRearmHysteresis"], field != .null {
+            guard let raw = field.numberValue?.rawValue, let distance = Double(raw), (0...0.25).contains(distance) else {
+                throw AndroidProfileDocumentError("Stick+ rearm distance must be between 0 and 0.25.", sourcePath: path + "/stickPlusEdgeRearmHysteresis")
+            }
+        }
         for level in TouchAimLevel.allCases {
             let names = AndroidTimingFormat.keys(for: level)
             if let sensitivity = fields[names.sensitivity], sensitivity != .null { try number(sensitivity, path: path + "/" + names.sensitivity) }
@@ -347,6 +360,7 @@ private struct AndroidProfileInspection {
     static let enumFields: [(String, Set<String>)] = [
         ("pageAction", ["NONE", "GO_TO", "TOGGLE", "RETURN", "HOME"]),
         ("floatingLocalAction", ["NONE", "FINISH", "STOP_FIRE", "RELEASE_ADS", "END_SUPPRESSION"]),
+        ("buttonAimStickInputMapping", ["STANDARD", "VERTICAL_TO_HORIZONTAL", "DRIVE_AND_BRAKE"]),
         ("buttonAimOutput", ["MOUSE", "RIGHT_STICK", "LEFT_STICK", "DPAD", "GAME_MOUSE"]),
         ("buttonAimAlternateOutput", ["MOUSE", "RIGHT_STICK", "LEFT_STICK", "DPAD", "GAME_MOUSE"]),
         ("buttonAimPayloadTiming", ["IMMEDIATE", "SEND_ON_RELEASE"]),
@@ -364,10 +378,10 @@ private struct AndroidProfileInspection {
         ("touchAimShootBehavior", ["HOLD_WHILE_ABOVE", "PRESS_ON_ENTER", "PRESS_ON_RETURN_TO_AIM"]),
         ("touchLowAction", ["PRESS", "HOLD"]), ("touchMediumAction", ["PRESS", "HOLD"]), ("touchHighAction", ["PRESS", "HOLD"])
     ]
-    static let booleanFields: Set<String> = Set("autoCenter excludeFromCameraFollow mouseSuppressCameraFollow holdToggle macroModeEnabled autoTapEnabled buttonAimEnabled buttonAimCancelOnBoundaryExit buttonAimRearmOnBoundaryReturn buttonAimInvertY buttonAimStickUsesTouchPosition buttonAimAutoCenter buttonAimHaptics buttonAimOneShotAlternateEnabled buttonAimAlternateInvertY buttonAimAlternateStickUsesTouchPosition buttonAimAlternateAutoCenter buttonAimAlternateHaptics holdLeftWhileTouch toggleLeftClick doubleTapClickLock swipeActivate directionalMode stickPlusMode thresholdEnabled superThresholdEnabled touchAimGameMouse touchUseSize touchUseMajor touchUseMinor touchKeepLowerHolds touchInvertY touchUseResponseCurve touchAimStickUsesTouchPosition touchAimKeepAimPayloadWhileShooting touchAimManualThresholdsInitialized".split(separator: " ").map(String.init))
+    static let booleanFields: Set<String> = Set("tapToHoldEnabled doubleTapRepeatEnabled tripleTapRepeatEnabled centerLeftStickBeforePress holdToLatchAimEnabled holdFiresImmediately buttonAimInvertX autoCenter excludeFromCameraFollow mouseSuppressCameraFollow holdToggle macroModeEnabled autoTapEnabled buttonAimEnabled buttonAimCancelOnBoundaryExit buttonAimRearmOnBoundaryReturn buttonAimInvertY buttonAimStickUsesTouchPosition buttonAimAutoCenter buttonAimHaptics buttonAimOneShotAlternateEnabled buttonAimAlternateInvertY buttonAimAlternateStickUsesTouchPosition buttonAimAlternateAutoCenter buttonAimAlternateHaptics holdLeftWhileTouch toggleLeftClick doubleTapClickLock swipeActivate directionalMode stickPlusMode thresholdEnabled superThresholdEnabled touchAimGameMouse touchUseSize touchUseMajor touchUseMinor touchKeepLowerHolds touchInvertY touchUseResponseCurve touchAimStickUsesTouchPosition touchAimKeepAimPayloadWhileShooting touchAimManualThresholdsInitialized".split(separator: " ").map(String.init))
     static let numberFields: Set<String> = Set("sensitivity cameraFollowStrengthPercent holdDurationMs autoTapIntervalMs buttonAimReleaseDelayMs buttonAimSensitivity buttonAimStickFullDisplacementPx buttonAimStickDeadzonePx buttonAimDpadActivationDistancePx buttonAimAlternateResetHoldDurationMs buttonAimAlternateBaseUnlatchDelayMs buttonAimAlternateSensitivity buttonAimAlternateStickFullDisplacementPx buttonAimAlternateStickDeadzonePx buttonAimAlternateDpadActivationDistancePx boostThreshold superBoostThreshold threshold superThreshold touchSizeScale touchScoreSmoothing touchLowThreshold touchMediumThreshold touchHighThreshold touchHysteresis touchStickFullSpeed touchAimStickFullDisplacementPx touchAimStickDeadzonePx touchAimShootSensitivity touchAimManualShootOnThreshold touchAimManualShootOffThreshold touchAimShootOnThreshold touchAimShootOffThreshold touchAimTwoStateSmoothing touchAimEnterShootConfirmationMs touchAimReturnToAimConfirmationMs".split(separator: " ").map(String.init))
-    static let stringFields: Set<String> = Set("floatingLocalAction floatingActionTargetId pageAction pageTargetId buttonAimOutput buttonAimPayloadTiming buttonAimStickProfile buttonAimMouseProfile buttonAimDpadMode buttonAimDpadOrigin buttonAimAlternatePayload buttonAimAlternatePayloadTiming buttonAimAlternateDisplayName buttonAimAlternateOutput buttonAimAlternateStickProfile buttonAimAlternateMouseProfile buttonAimAlternateDpadMode buttonAimAlternateDpadOrigin upCommand downCommand leftCommand rightCommand upBoostCommand downBoostCommand leftBoostCommand rightBoostCommand upSuperBoostCommand downSuperBoostCommand leftSuperBoostCommand rightSuperBoostCommand thresholdPayload superThresholdPayload touchAimOutput touchLowPayload touchMediumPayload touchHighPayload touchLowAction touchMediumAction touchHighAction touchAimMode touchAimAppliedCalibrationId touchAimAppliedCalibrationName touchAimAimPayload touchAimShootPayload touchAimShootBehavior".split(separator: " ").map(String.init))
-    static let knownControlFields = booleanFields.union(numberFields).union(stringFields).union(AndroidTimingFormat.controlKeys).union(["id", "type", "x", "y", "w", "h", "payload", "name", "buttonDirectional", "extendedBoost", "touchAimSensorTransforms"])
+    static let stringFields: Set<String> = Set("buttonAimNitroPayload buttonAimStickInputMapping floatingLocalAction floatingActionTargetId pageAction pageTargetId buttonAimOutput buttonAimPayloadTiming buttonAimStickProfile buttonAimMouseProfile buttonAimDpadMode buttonAimDpadOrigin buttonAimAlternatePayload buttonAimAlternatePayloadTiming buttonAimAlternateDisplayName buttonAimAlternateOutput buttonAimAlternateStickProfile buttonAimAlternateMouseProfile buttonAimAlternateDpadMode buttonAimAlternateDpadOrigin upCommand downCommand leftCommand rightCommand upBoostCommand downBoostCommand leftBoostCommand rightBoostCommand upSuperBoostCommand downSuperBoostCommand leftSuperBoostCommand rightSuperBoostCommand thresholdPayload superThresholdPayload touchAimOutput touchLowPayload touchMediumPayload touchHighPayload touchLowAction touchMediumAction touchHighAction touchAimMode touchAimAppliedCalibrationId touchAimAppliedCalibrationName touchAimAimPayload touchAimShootPayload touchAimShootBehavior".split(separator: " ").map(String.init))
+    static let knownControlFields = booleanFields.union(numberFields).union(stringFields).union(AndroidTimingFormat.controlKeys).union(["stickPlusEdgeRearmHysteresis", "id", "type", "y", "w", "h", "payload", "name", "buttonDirectional", "extendedBoost", "touchAimSensorTransforms"])
 }
 
 private func pointerComponent(_ key: String) -> String { key.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1") }

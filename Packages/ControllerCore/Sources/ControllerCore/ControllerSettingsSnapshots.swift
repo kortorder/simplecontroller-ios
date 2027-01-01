@@ -84,30 +84,48 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
     public var payload: String?
     public var buttonBehavior: ButtonBehavior
     public var settings: ButtonAimSettings
-    public init(actions: Set<ControllerControlID> = [], payload: String? = nil, buttonBehavior: ButtonBehavior = .init(), settings: ButtonAimSettings = .init()) {
+    /// Saved behavior only. A preset never restores a running hold or an active aim.
+    public var holdToLatchAimEnabled: Bool
+    public init(actions: Set<ControllerControlID> = [], payload: String? = nil, buttonBehavior: ButtonBehavior = .init(), settings: ButtonAimSettings = .init(), holdToLatchAimEnabled: Bool = false) {
         self.actions=actions
         self.payload=payload
         self.buttonBehavior=buttonBehavior
         self.settings=settings
+        self.holdToLatchAimEnabled=holdToLatchAimEnabled
     }
 
     public static func capture(_ control:ProfileControl)throws->Self {
         try control.validate();guard control.kind == .button else { throw SettingsPresetError("Button Aim presets apply to buttons only.") }
         guard !control.holdToLatchAimEnabled else {
-            throw SettingsPresetError("Button Aim presets cannot store Hold to keep aiming. Use a native backup to preserve this setting.")
+            throw SettingsPresetError("To save a new Button Aim preset, turn off Hold to keep aiming. A full profile backup preserves this setting.")
         }
         let result=Self(actions:control.actions,payload:control.payload,buttonBehavior:control.buttonBehavior,settings:control.buttonAim)
         try result.validate();return result
     }
     public func validate()throws {
         var s=settings;s.enabled=true
-        try ProfileControl(actions:actions,buttonBehavior:buttonBehavior,payload:payload,buttonAim:s).validate()
+        try ProfileControl(actions: actions, buttonBehavior: buttonBehavior, payload: payload, buttonAim: s,
+                           holdToLatchAimEnabled: holdToLatchAimEnabled).validate()
     }
     public func apply(to target:inout ProfileControl,scope:ButtonAimPresetApplyScope)throws {
         try validate();try target.validate();guard target.kind == .button else { throw SettingsPresetError("Button Aim presets apply to buttons only.") }
         var next=target
-        if scope == .complete { next.buttonAim=settings;next.actions=actions;next.payload=payload;next.buttonBehavior=buttonBehavior;next.holdToLatchAimEnabled=false }
-        else {
+        if scope == .complete {
+            next.buttonAim = settings
+            next.actions = actions
+            next.payload = payload
+            next.buttonBehavior = buttonBehavior
+            next.holdToLatchAimEnabled = holdToLatchAimEnabled
+            // A complete preset replaces ordinary button gestures. Keep the direction
+            // assignments in storage even when a locking or driving pad must disable them.
+            next.tapToHoldEnabled = false
+            next.holdFiresImmediately = false
+            next.repeatGesture = .off
+            next.centerLeftStickBeforePress = false
+            if holdToLatchAimEnabled || settings.stickInputMapping == .driveAndBrake {
+                next.buttonDirectional.enabled = false
+            }
+        } else {
             next.buttonAim.tuning=settings.tuning;next.buttonAim.alternate.tuning=settings.alternate.tuning
             // A tuning-only preset must never assign an extra pedal or nitro button.
             guard (next.buttonAim.stickInputMapping == .driveAndBrake) == (settings.stickInputMapping == .driveAndBrake) else {
@@ -119,9 +137,9 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
         try next.validate();target=next
     }
 
-    private enum CodingKeys:String,CodingKey { case actions, payload, buttonBehavior, settings }
+    private enum CodingKeys:String,CodingKey { case actions, payload, buttonBehavior, settings, holdToLatchAimEnabled }
     public init(from decoder:Decoder)throws {
-        try profileKeys(decoder,["actions","payload","buttonBehavior","settings"])
+        try profileKeys(decoder,["actions","payload","buttonBehavior","settings"], optional:["holdToLatchAimEnabled"])
         let c=try decoder.container(keyedBy:CodingKeys.self)
         let values=try c.decode([ControllerControlID].self,forKey:.actions)
         actions=Set(values)
@@ -129,6 +147,7 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
         payload=try c.decodeIfPresent(String.self,forKey:.payload)
         buttonBehavior=try c.decode(ButtonBehavior.self,forKey:.buttonBehavior)
         settings=try c.decode(ButtonAimSettings.self,forKey:.settings)
+        holdToLatchAimEnabled = try c.decodeIfPresent(Bool.self, forKey: .holdToLatchAimEnabled) ?? false
         try validate()
     }
     public func encode(to encoder:Encoder)throws {
@@ -137,6 +156,7 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
         try c.encode(payload,forKey:.payload)
         try c.encode(buttonBehavior,forKey:.buttonBehavior)
         try c.encode(settings,forKey:.settings)
+        if holdToLatchAimEnabled { try c.encode(true, forKey: .holdToLatchAimEnabled) }
     }
 }
 

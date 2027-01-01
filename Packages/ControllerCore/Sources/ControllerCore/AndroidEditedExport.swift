@@ -55,6 +55,10 @@ struct AndroidEditedPatcher {
     var controlIDs: [UUID: String] = [:]
     var targetIDs: [String: String] = [:]
 
+    private var supportsGestures: Bool {
+        original.profiles.contains { $0.sourcePath == source.sourceProfilePath && $0.formatVersion >= 18 }
+    }
+
     mutating func block(_ message: String, path: String = "") {
         diagnostics.append(.init(severity: .blocked, message: String(message.prefix(1_024)), sourcePath: path))
     }
@@ -69,29 +73,27 @@ struct AndroidEditedPatcher {
     }
     mutating func prepare() throws -> AndroidEditedExportPreview {
         try profile.validate()
-        if profile.controls.contains(where: { $0.buttonAim.hasStickInputTransform }) {
-            block("Android edited export cannot represent steering input mapping or horizontal reversal. Use a native backup to preserve these settings, or export the unchanged Android original.")
-            return result(data: nil, unchanged: false)
-        }
-        if profile.controls.contains(where: \.holdToLatchAimEnabled) {
-            block("Android edited export cannot represent Hold to keep aiming. Use a native backup to preserve this setting, or export the unchanged Android original.")
-            return result(data: nil, unchanged: false)
-        }
-        if profile.controls.contains(where: { $0.stickPlusEdgeRearmHysteresis != nil || $0.authoredPayloads.contains { (try? ControllerPayloadProgram.parse($0).autoCenterCommand) != nil } }) {
-            block("Android edited export cannot yet represent live auto-center actions or deliberate Stick+ edge reactivation. Use a native backup to preserve these settings, or export the unchanged Android original.")
-            return result(data: nil, unchanged: false)
-        }
-        if profile.controls.contains(where: { $0.tapToHoldEnabled }) {
-            block("Per-button Tap to toggle needs a native backup. Android edited export cannot preserve it. You can still export the original Android file.")
-            return result(data: nil, unchanged: false)
-        }
-        if profile.controls.contains(where: { $0.usesTapRepeat || $0.centerLeftStickBeforePress }) {
-            block("Android edited export cannot represent double-tap repeat, triple-tap repeat or centering before a press. Export a native backup to preserve those options, or export the unchanged Android original.")
-            return result(data: nil, unchanged: false)
+        if !supportsGestures {
+            if profile.controls.contains(where: { $0.buttonAim.hasStickInputTransform }) {
+                block("This older Android format cannot represent steering input mapping or horizontal reversal. Use a native backup or a format 18 Android profile.")
+            }
+            if profile.controls.contains(where: \.holdToLatchAimEnabled) {
+                block("Hold to keep aiming requires a format 18 Android profile or a native backup.")
+            }
+            if profile.controls.contains(where: { $0.stickPlusEdgeRearmHysteresis != nil || $0.authoredPayloads.contains { (try? ControllerPayloadProgram.parse($0).autoCenterCommand) != nil } }) {
+                block("Live auto-center actions and deliberate Stick+ edge reactivation require a format 18 Android profile or a native backup.")
+            }
+            if profile.controls.contains(where: \.tapToHoldEnabled) {
+                block("Tap to toggle requires a format 18 Android profile or a native backup.")
+            }
+            if profile.controls.contains(where: { $0.usesTapRepeat || $0.centerLeftStickBeforePress || $0.holdFiresImmediately }) {
+                block("Double-tap repeat, triple-tap repeat, immediate hold and centering before a press require a format 18 Android profile or a native backup.")
+            }
+            if !diagnostics.isEmpty { return result(data: nil, unchanged: false) }
         }
         try source.validate(pageIDs: Set(profile.pages.map(\.id)), controlIDs: Set(profile.controls.map(\.id)))
         let sourceProfileValue = original.profiles.first { $0.sourcePath == source.sourceProfilePath }?.value
-        let hasCommunityFields = sourceProfileValue?["safeControlArea"] != nil || sourceProfileValue?["swipeMode"] != nil ||
+        let hasCommunityFields = supportsGestures || sourceProfileValue?["safeControlArea"] != nil || sourceProfileValue?["swipeMode"] != nil ||
             sourceProfileValue?["pages"]?.arrayValue?.contains { page in
                 page["controls"]?.arrayValue?.contains { $0["stickPlusRepeatIntervalMilliseconds"] != nil || $0["circularButton"] != nil } == true
             } == true
@@ -128,8 +130,14 @@ struct AndroidEditedPatcher {
             block("This original needs page-ID or empty-page repair before edited export. Its unchanged original remains available.")
             return result(data: nil, unchanged: false)
         }
-        if try androidExportDigest(AndroidExportProjection.runtimeOptions(profile)) != baseline.runtimeOptionsDigest {
-            block("Android files do not store the iPhone profile's Swipe or Turbo options. Those changed options cannot be represented in an edited Android file.")
+        // A format 18 export can patch the profile swipe mode. Turbo stays device-local.
+        var runtime = profile
+        if supportsGestures {
+            runtime.swipeMode = sourceProfile.value["swipeMode"]?.stringValue.flatMap { ProfileSwipeMode(rawValue: $0.lowercased()) } ?? .off
+        }
+        if try androidExportDigest(AndroidExportProjection.runtimeOptions(runtime)) != baseline.runtimeOptionsDigest {
+            block(supportsGestures ? "Android profiles do not store global Turbo settings. Restore the original Turbo options or export a native backup."
+                : "Android files do not store the iPhone profile's Swipe or Turbo options. Those changed options cannot be represented in an edited Android file.")
         }
         let allSourceControls = sourceProfile.pages.flatMap(\.controls)
         let originalPageBindings = source.pages.filter { binding in copiedPageIDs[binding.nativeID] == nil && sourceProfile.pages.contains { $0.sourcePath == binding.sourcePath } }
@@ -194,6 +202,10 @@ struct AndroidEditedPatcher {
             patched = pages[0]["controls"] ?? pages[0]
         } else {
             patched = try patched.androidReplacing(["pages"], with: .array(pages))
+            if runtime.swipeMode != profile.swipeMode {
+                patched = try patched.androidReplacing(["swipeMode"], with: .string(profile.swipeMode.rawValue.uppercased()))
+                changed += 1
+            }
             let homeToken = pageTokens[profile.homePageID]!
             if homeToken != baseline.homePageToken {
                 patched = try patched.androidReplacing(["homePageId"], with: .string(pageIDs[profile.homePageID]!)); changed += 1
@@ -256,7 +268,7 @@ struct AndroidEditedPatcher {
                   p.position == old.portrait.importedPosition, l.position == old.landscape.importedPosition,
                   control.dimensions(for: .portrait).width == old.portrait.importedWidth, control.dimensions(for: .portrait).height == old.portrait.importedHeight,
                   control.dimensions(for: .landscape).width == old.landscape.importedWidth, control.dimensions(for: .landscape).height == old.landscape.importedHeight,
-                  try AndroidExportProjection.fields(control, profile: profile, source: source).mapValues(androidExportDigest) == AndroidExportProjection.comparisonDigests(old, native: control, original: originals.first { $0.sourcePath == old.sourcePath }) else { return false }
+                  try AndroidExportProjection.fields(control, profile: profile, source: source, interactive: supportsGestures).mapValues(androidExportDigest) == AndroidExportProjection.comparisonDigests(old, native: control, original: originals.first { $0.sourcePath == old.sourcePath }) else { return false }
         }
         return true
     }
@@ -364,6 +376,21 @@ struct AndroidEditedPatcher {
 
     private mutating func patchedControl(_ native: ProfileControl, originalControl: AndroidSourceControl?, baseline: AndroidControlExportBaseline?, copy: Bool) throws -> AndroidJSONValue {
         var value = originalControl?.value ?? .object(.init(members: []))
+        if supportsGestures && native.kind == .button {
+            // Android validates the entire control when an edited profile is opened.
+            if native.buttonAim.hasStickInputTransform && !native.buttonAim.enabled {
+                block("Enable Button Aim or reset the steering settings before exporting to Android.", path: originalControl?.sourcePath ?? "")
+            }
+            let program = try native.payloadProgram()
+            if native.centerLeftStickBeforePress && program.steps.isEmpty {
+                block("Choose a button action after centering the left stick before exporting to Android.", path: originalControl?.sourcePath ?? "")
+            }
+            if native.holdFiresImmediately {
+                if program.hasModifiers || (try? HoldToLatchAimPayload.validate(program)) == nil {
+                    block("An immediate Hold Toggle on Android needs a plain held action without timing.", path: originalControl?.sourcePath ?? "")
+                }
+            }
+        }
         if native.isTouchAim && originalControl?.type != "TOUCH_AIM" {
             block("Edited Android export cannot translate a new native Touch Aim calibration safely. Export the unchanged original to preserve its Android settings.")
             return value
@@ -375,7 +402,7 @@ struct AndroidEditedPatcher {
             }
         }
         if copy || originalControl?.sourceID.isEmpty != false { value = try value.androidReplacing(["id"], with: .string(controlIDs[native.id]!)) }
-        let fields = try AndroidExportProjection.fields(native, profile: profile, source: source, pageTokens: pageTokens)
+        let fields = try AndroidExportProjection.fields(native, profile: profile, source: source, interactive: supportsGestures, pageTokens: pageTokens)
         let comparison = try baseline.map { try AndroidExportProjection.comparisonDigests($0, native: native, original: originalControl) }
         let kindChanged = try baseline?.fieldDigests["type"] != fields["type"].map(androidExportDigest)
         if kindChanged, let oldType = originalControl?.type,

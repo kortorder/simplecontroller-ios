@@ -1,2 +1,3 @@
-a61ee70714625bf70ceb8d2626124f70272a6876dfb3bb3abbec52bb457f6660  SimpleController-iOS-0.21.0-source.zip
-5cea63fdfef99282e1e0c1253ab704d13f0b5cd2ed6bdafce98aff4edf4c0e3b  SimpleController-iOS-0.21.0.bundle
+5b2e0c73b82fba2c9ddfdab134d30dea143fd2ff2db668b9199c3197b1abeb7b  SimpleController-iOS-1.0.19-58-source.zip
+940245b106cf9de76037804b23aa5b9f15877d4bf4b45bde12fe8e8ce8d8a824  SimpleController-iOS-1.0.19-58-source.bundle
+1912648f5dbe3e6282448ef609a328da4e37c3416502a34b9b18660757753356  SimpleController-iOS-1.0.19-58-source-manifest.json

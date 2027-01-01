@@ -31,6 +31,7 @@ public enum SettingsPresetValue:Equatable,Sendable,Codable {
             let directions = stick.directionPayloads.values.flatMap { [$0.normalPayload, $0.boostPayload, $0.superBoostPayload].compactMap { $0 } }
             return version(directions + stick.extendedBoost.directions.values.compactMap(\.outerPayload))
         case let .buttonAim(button):
+            if button.holdToLatchAimEnabled { return 7 }
             if button.settings.stickInputMapping == .driveAndBrake { return 6 }
             if button.settings.hasStickInputTransform { return 5 }
             return version([button.payload ?? "", button.settings.alternate.payload])
@@ -162,7 +163,7 @@ public struct SettingsPreset:Identifiable,Codable,Equatable,Sendable {
 }
 
 public struct SettingsPresetLibrary:Codable,Equatable,Sendable {
-    public static let currentVersion=6
+    public static let currentVersion=7
     public static let maximumPerCategory=64
     public var version:Int
     public var entries:[SettingsPreset]

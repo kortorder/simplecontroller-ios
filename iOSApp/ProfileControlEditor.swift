@@ -64,6 +64,9 @@ struct ProfileControlEditor: View {
             Form {
                 editorSections
             }
+            .onChange(of: draft.buttonBehavior.holdToggle && !draft.isAdvancedButton && !draft.isLocalAction) { _, allowed in
+                if !allowed { draft.holdFiresImmediately = false }
+            }
             .navigationTitle("Edit control")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -543,6 +546,10 @@ struct ProfileControlEditor: View {
                 Toggle("Hold to toggle", isOn: holdToggleEnabled)
                     .disabled(draft.isAutoCenterAction || draft.isReleaseAllAction || (draft.isCameraFollowAction && !draft.buttonBehavior.holdToggle) || (draft.buttonDirectional.enabled && !draft.buttonAim.enabled && !draft.buttonBehavior.holdToggle))
                     .accessibilityHint("Hold for the chosen time to latch all selected actions. Tap again to turn them off.")
+                if draft.buttonBehavior.holdToggle && !draft.isAdvancedButton && !draft.isLocalAction && !draft.usesTapRepeat {
+                    Toggle("Press immediately", isOn: $draft.holdFiresImmediately)
+                        .accessibilityHint("A short tap sends the action. Hold longer to lock it on.")
+                }
                 Toggle("Hold to keep aiming", isOn: holdToLatchAimEnabled)
                     .disabled(!draft.buttonAim.enabled || draft.isLocalAction || draft.isScrollModeToggle)
                     .accessibilityHint("Hold for the chosen duration to keep the aim actions pressed after lifting. Touch and drag again to aim. Two quick taps release the actions.")
@@ -627,6 +634,8 @@ struct ProfileControlEditor: View {
                     Text("Button Aim uses its own action timing below. With When touched, even a short touch sends the action; Hold to toggle latches it after the chosen duration. With When released, the threshold arms a latch that starts on intentional lift.")
                 } else if draft.buttonDirectional.enabled {
                     Text("Directional-only buttons require Hold to toggle and Auto-Tap to be off. They manage their own held actions and ignore global Turbo.")
+                } else if draft.holdFiresImmediately {
+                    Text("Press immediately. Hold for \(draft.buttonBehavior.holdMilliseconds) ms to lock, then tap once to release.")
                 } else if draft.buttonBehavior.holdToggle {
                     Text("Hold for \(draft.buttonBehavior.holdMilliseconds) ms to turn on. A shorter touch sends nothing. Once held on, tap this control again to turn it off.")
                 } else {

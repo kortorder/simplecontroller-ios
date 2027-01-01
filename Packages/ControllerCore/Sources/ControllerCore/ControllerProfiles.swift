@@ -39,6 +39,8 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
     public var centerLeftStickBeforePress: Bool
     /// Opt-in Button Aim activation: hold to latch its payload, double-tap to release.
     public var holdToLatchAimEnabled: Bool
+    /// A short touch acts immediately. The hold threshold controls locking only.
+    public var holdFiresImmediately: Bool = false
     public var autoTapIntervalMilliseconds: Int
     public var directionalEnabled: Bool
     public var directionPayloads: [StickDirection: StickDirectionPayloads]
@@ -315,6 +317,12 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
             }
             try HoldToLatchAimPayload.validate(program)
         }
+        if holdFiresImmediately {
+            guard kind == .button, buttonBehavior.holdToggle, !isAdvancedButton, !isLocalAction,
+                  !macroModeEnabled, !autoTapEnabled, !tapToHoldEnabled else {
+                throw ControllerPayloadError("Press immediately requires an ordinary Hold to toggle button.")
+            }
+        }
         if centerLeftStickBeforePress {
             guard kind == .button, !isLocalAction, !isAdvancedButton else {
                 throw ControllerPayloadError("Center left stick before pressing is available on ordinary or Macro Mode buttons.")
@@ -381,7 +389,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         guard !extendedBoost.enabled || kind.isStick else { throw ControllerPayloadError("Extended Boost is available on sticks only.") }
     }
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, actions, diameter, buttonBehavior, stickBehavior, payload, autoTapEnabled, autoTapIntervalMilliseconds, directionalEnabled, directionPayloads, touchpadWidth, touchpadHeight, touchpadBehavior, swipeActivationEnabled, pageNavigation, stickResponse, extendedBoost, buttonDirectional, buttonAim, controlWidth, controlHeight, touchAim, cameraFollowStrengthPercent, excludeFromCameraFollow, mouseSuppressCameraFollow, floatingAction, orientationDimensions, stickPlusRepeatIntervalMilliseconds, stickPlusEdgeRearmHysteresis, macroModeEnabled, doubleTapRepeatEnabled, centerLeftStickBeforePress, holdToLatchAimEnabled, tapToHoldEnabled, tripleTapRepeatEnabled
+        case id, name, kind, actions, diameter, buttonBehavior, stickBehavior, payload, autoTapEnabled, autoTapIntervalMilliseconds, directionalEnabled, directionPayloads, touchpadWidth, touchpadHeight, touchpadBehavior, swipeActivationEnabled, pageNavigation, stickResponse, extendedBoost, buttonDirectional, buttonAim, controlWidth, controlHeight, touchAim, cameraFollowStrengthPercent, excludeFromCameraFollow, mouseSuppressCameraFollow, floatingAction, orientationDimensions, stickPlusRepeatIntervalMilliseconds, stickPlusEdgeRearmHysteresis, macroModeEnabled, doubleTapRepeatEnabled, centerLeftStickBeforePress, holdToLatchAimEnabled, tapToHoldEnabled, tripleTapRepeatEnabled, holdFiresImmediately
     }
     public init(from decoder: Decoder) throws { try self.init(from: decoder, version: ControllerProfileLibrary.currentVersion) }
     fileprivate init(from decoder: Decoder, version: Int) throws {
@@ -404,6 +412,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         if version >= 25 { optional.insert("holdToLatchAimEnabled") }
         if version >= 28 { optional.insert("tapToHoldEnabled") }
         if version >= 29 { optional.insert("tripleTapRepeatEnabled") }
+        if version >= 30 { optional.insert("holdFiresImmediately") }
         try profileKeys(decoder, keys, optional: optional)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
@@ -427,6 +436,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         guard !(double && triple) else { throw ControllerProfileError.invalidFormat }
         repeatGesture = triple ? .tripleTap : double ? .doubleTap : .off
         centerLeftStickBeforePress = version < 23 ? false : try values.decodeIfPresent(Bool.self, forKey: .centerLeftStickBeforePress) ?? false
+        holdFiresImmediately = version < 30 ? false : try values.decodeIfPresent(Bool.self, forKey: .holdFiresImmediately) ?? false
         holdToLatchAimEnabled = version < 25 ? false : try values.decodeIfPresent(Bool.self, forKey: .holdToLatchAimEnabled) ?? false
         autoTapIntervalMilliseconds = version == 1 ? 100 : try values.decode(Int.self, forKey: .autoTapIntervalMilliseconds)
         directionalEnabled = version < 3 ? false : try values.decode(Bool.self, forKey: .directionalEnabled)
@@ -497,6 +507,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         if doubleTapRepeatEnabled { try values.encode(true, forKey: .doubleTapRepeatEnabled) }
         if repeatGesture == .tripleTap { try values.encode(true, forKey: .tripleTapRepeatEnabled) }
         if centerLeftStickBeforePress { try values.encode(true, forKey: .centerLeftStickBeforePress) }
+        if holdFiresImmediately { try values.encode(true, forKey: .holdFiresImmediately) }
         if holdToLatchAimEnabled { try values.encode(true, forKey: .holdToLatchAimEnabled) }
         try values.encode(autoTapIntervalMilliseconds, forKey: .autoTapIntervalMilliseconds)
         try values.encode(directionalEnabled, forKey: .directionalEnabled)
@@ -701,7 +712,7 @@ public struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 public struct ControllerProfileLibrary: Codable, Equatable, Sendable {
-    public static let currentVersion = 29
+    public static let currentVersion = 30
     public var version: Int
     public var activeProfileID: UUID
     public var profiles: [ControllerProfile]
@@ -757,6 +768,7 @@ public struct ControllerProfileLibrary: Codable, Equatable, Sendable {
         if version < 21 && settingsPresets.wireVersion > 1 { throw ControllerProfileError.invalidFormat }
         if version < 22 && settingsPresets.wireVersion > 2 { throw ControllerProfileError.invalidFormat }
         if version < 24 && settingsPresets.wireVersion > 3 { throw ControllerProfileError.invalidFormat }
+        if version < 30 && settingsPresets.wireVersion > 6 { throw ControllerProfileError.invalidFormat }
         if version < 27 && settingsPresets.wireVersion > 5 { throw ControllerProfileError.invalidFormat }
         if version < 26 && settingsPresets.wireVersion > 4 { throw ControllerProfileError.invalidFormat }
     }
@@ -777,7 +789,8 @@ public struct ControllerProfileLibrary: Codable, Equatable, Sendable {
         let tapToHold = profiles.contains { $0.controls.contains(where: \.tapToHoldEnabled) }
         let latch = profiles.contains { $0.controls.contains(where: \.holdToLatchAimEnabled) }
         let triple = profiles.contains { $0.controls.contains { $0.repeatGesture == .tripleTap } }
-        let wireVersion = triple ? 29 : tapToHold ? 28 : combinedDrive ? 27 : expanded ? 26 : latch ? 25 : 24
+        let immediate = profiles.contains { $0.controls.contains(where: \.holdFiresImmediately) }
+        let wireVersion = (immediate || settingsPresets.wireVersion >= 7) ? 30 : triple ? 29 : tapToHold ? 28 : combinedDrive ? 27 : expanded ? 26 : latch ? 25 : 24
         try values.encode(wireVersion, forKey: .version)
         try values.encode(activeProfileID, forKey: .activeProfileID)
         try values.encode(profiles, forKey: .profiles)

@@ -113,7 +113,7 @@ public struct AndroidProfileSourceReference: Codable, Equatable, Sendable {
             }
             return true
         }
-        guard validPath(sourceProfilePath), pages.count <= 32, controls.count <= 64, zones.count <= 2048,
+        guard validPath(sourceProfilePath), pages.count <= 32, controls.count <= ControllerProfile.maximumControls, zones.count <= 2048,
               Set(zones.map(\.nativeID)).count == zones.count,
               Set(pages.map(\.nativeID)).count == pages.count,
               Set(controls.map(\.nativeID)).count == controls.count,
