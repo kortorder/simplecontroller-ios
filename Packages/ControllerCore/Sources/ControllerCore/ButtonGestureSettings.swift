@@ -8,8 +8,10 @@ public enum ButtonAimPayloadTiming: String, Codable, CaseIterable, Sendable { ca
 public enum ButtonAimMouseResponse: String, Codable, CaseIterable, Sendable { case linearRelative, smoothedNonlinear }
 public enum ButtonAimOrigin: String, Codable, CaseIterable, Sendable { case initialTouch, controlCenter }
 public enum ButtonAimDpadMode: String, Codable, CaseIterable, Sendable { case fourWay, eightWay }
+/// Applies only to ordinary Button Aim sticks. Pointer coordinates use +Y down.
+public enum ButtonAimStickInputMapping: String, Codable, CaseIterable, Sendable { case standard, verticalToHorizontal, driveAndBrake }
 public enum ButtonAlternatePhase: String, Codable, Sendable { case base, alternateArmed, alternateRecovery }
-public enum ButtonAimVisualState: String, Sendable { case idle, aiming, armed, latchReady, waitingToFire, alternateArmed, alternateAiming, alternateWaitingToFire, alternateRecovery, alternateResetReady }
+public enum ButtonAimVisualState: String, Sendable { case idle, aiming, armed, latchReady, focusPaused, waitingToFire, alternateArmed, alternateAiming, alternateWaitingToFire, alternateRecovery, alternateResetReady }
 
 /// Local UIKit points; +X right, +Y down. Coordinates may leave the rectangle.
 public struct ButtonPointerSample: Equatable, Sendable {
@@ -206,7 +208,11 @@ public struct ButtonAimSettings: Codable, Equatable, Sendable {
     public var rearmOnBoundaryReturn: Bool
     public var tuning: ButtonAimTuning
     public var alternate: ButtonAimAlternateSettings
-    public init(enabled: Bool = false, payloadTiming: ButtonAimPayloadTiming = .immediate, releaseDelayMilliseconds: Int = 0, cancelOnBoundaryExit: Bool = false, rearmOnBoundaryReturn: Bool = false, tuning: ButtonAimTuning = .init(), alternate: ButtonAimAlternateSettings = .init()) {
+    public var stickInputMapping: ButtonAimStickInputMapping
+    public var invertX: Bool
+    public var nitroPayload: String
+    public var hasStickInputTransform: Bool { stickInputMapping != .standard || invertX }
+    public init(enabled: Bool = false, payloadTiming: ButtonAimPayloadTiming = .immediate, releaseDelayMilliseconds: Int = 0, cancelOnBoundaryExit: Bool = false, rearmOnBoundaryReturn: Bool = false, tuning: ButtonAimTuning = .init(), alternate: ButtonAimAlternateSettings = .init(), stickInputMapping: ButtonAimStickInputMapping = .standard, invertX: Bool = false, nitroPayload: String = "") {
         self.enabled = enabled
         self.payloadTiming = payloadTiming
         self.releaseDelayMilliseconds = releaseDelayMilliseconds
@@ -214,14 +220,37 @@ public struct ButtonAimSettings: Codable, Equatable, Sendable {
         self.rearmOnBoundaryReturn = rearmOnBoundaryReturn
         self.tuning = tuning
         self.alternate = alternate
+        self.stickInputMapping = stickInputMapping
+        self.invertX = invertX
+        self.nitroPayload = nitroPayload
     }
     public func validate() throws {
         guard (0...60_000).contains(releaseDelayMilliseconds) else { throw ControllerPayloadError("Release delay must be 0–60000 ms.") }
         try tuning.validate(); try alternate.validate()
+        if stickInputMapping == .driveAndBrake {
+            guard enabled, tuning.output == .leftStick, tuning.origin == .initialTouch,
+                  payloadTiming == .immediate, !alternate.enabled, !invertX else {
+                throw ControllerPayloadError("Drive + Brake needs left-stick movement from the first touch, immediate actions, and no Alternate or horizontal reversal.")
+            }
+            if !nitroPayload.isEmpty {
+                let nitro = try advancedButtonProgram(nitroPayload)
+                guard !nitro.hasModifiers, nitro.steps.count == 1, case let .digital(id) = nitro.steps[0],
+                      id != .guide, id != .share else {
+                    throw ControllerPayloadError("Choose a single controller button for nitro, or turn it off.")
+                }
+            }
+        } else if !nitroPayload.isEmpty {
+            throw ControllerPayloadError("Double-tap nitro requires Drive + Brake.")
+        }
+        if hasStickInputTransform {
+            guard tuning.output.logicalStick != nil, !alternate.enabled || alternate.tuning.output.logicalStick != nil else {
+                throw ControllerPayloadError("Steering input mapping and horizontal reversal require stick output for Base and any enabled Alternate.")
+            }
+        }
     }
-    private enum CodingKeys: String, CodingKey { case enabled, payloadTiming, releaseDelayMilliseconds, cancelOnBoundaryExit, rearmOnBoundaryReturn, tuning, alternate }
+    private enum CodingKeys: String, CodingKey { case enabled, payloadTiming, releaseDelayMilliseconds, cancelOnBoundaryExit, rearmOnBoundaryReturn, tuning, alternate, stickInputMapping, invertX, nitroPayload }
     public init(from decoder: Decoder) throws {
-        try profileKeys(decoder, ["enabled", "payloadTiming", "releaseDelayMilliseconds", "cancelOnBoundaryExit", "rearmOnBoundaryReturn", "tuning", "alternate"])
+        try profileKeys(decoder, ["enabled", "payloadTiming", "releaseDelayMilliseconds", "cancelOnBoundaryExit", "rearmOnBoundaryReturn", "tuning", "alternate"], optional: ["stickInputMapping", "invertX", "nitroPayload"])
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decode(Bool.self, forKey: .enabled)
         payloadTiming = try c.decode(ButtonAimPayloadTiming.self, forKey: .payloadTiming)
@@ -230,6 +259,9 @@ public struct ButtonAimSettings: Codable, Equatable, Sendable {
         rearmOnBoundaryReturn = try c.decode(Bool.self, forKey: .rearmOnBoundaryReturn)
         tuning = try c.decode(ButtonAimTuning.self, forKey: .tuning)
         alternate = try c.decode(ButtonAimAlternateSettings.self, forKey: .alternate)
+        stickInputMapping = try c.decodeIfPresent(ButtonAimStickInputMapping.self, forKey: .stickInputMapping) ?? .standard
+        invertX = try c.decodeIfPresent(Bool.self, forKey: .invertX) ?? false
+        nitroPayload = try c.decodeIfPresent(String.self, forKey: .nitroPayload) ?? ""
         try validate()
     }
     public func encode(to encoder: Encoder) throws {
@@ -241,6 +273,9 @@ public struct ButtonAimSettings: Codable, Equatable, Sendable {
         try c.encode(rearmOnBoundaryReturn, forKey: .rearmOnBoundaryReturn)
         try c.encode(tuning, forKey: .tuning)
         try c.encode(alternate, forKey: .alternate)
+        if stickInputMapping != .standard { try c.encode(stickInputMapping, forKey: .stickInputMapping) }
+        if invertX { try c.encode(true, forKey: .invertX) }
+        if !nitroPayload.isEmpty { try c.encode(nitroPayload, forKey: .nitroPayload) }
     }
 }
 

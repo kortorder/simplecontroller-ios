@@ -73,6 +73,20 @@ struct ProfileCanvas: UIViewRepresentable {
     static func dismantleUIView(_ uiView: ProfileCanvasView, coordinator: ()) { uiView.stopInput() }
 }
 
+private extension ProfileControl {
+    // A simple bumper whose entire drag fits on the button has no idle mode
+    // to explain. Keep status feedback on longer throws and staged controls.
+    var isCompactBumperDrag: Bool {
+        guard kind == .button, buttonAim.enabled, buttonAim.tuning.output == .rightStick,
+              buttonAim.tuning.origin == .initialTouch, buttonAim.tuning.autoCenter,
+              buttonAim.tuning.fullDisplacement <= diameter / 2,
+              buttonAim.payloadTiming == .immediate, !buttonAim.alternate.enabled,
+              !buttonDirectional.enabled, !buttonBehavior.holdToggle, !holdToLatchAimEnabled,
+              let program = try? payloadProgram(), !program.hasModifiers else { return false }
+        return program.steps == [.digital(.leftBumper)] || program.steps == [.digital(.rightBumper)]
+    }
+}
+
 final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
     private enum Capture: Equatable {
         case stick(UUID)
@@ -126,6 +140,10 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
         let targets: Set<ControllerControlID>
         let desktop: Bool
         let anyOutput: Bool
+        let directAim: Bool
+        let togglesFocus: Bool
+        let scopedFocus: Bool
+        let hidesReadyBadge: Bool
     }
     private var capabilities: [UUID: Capabilities] = [:]
     private var needsPointerHeader = false
@@ -272,7 +290,11 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
             capabilities = Dictionary(uniqueKeysWithValues: profile.controls(on: pageID).map { control in
                 (control.id, Capabilities(targets: control.outputTargets,
                                           desktop: control.hasKeyboardOrMouseOutputs,
-                                          anyOutput: control.hasAnyOutput))
+                                          anyOutput: control.hasAnyOutput,
+                                          directAim: control.directAimPressure != nil,
+                                          togglesFocus: control.togglesFocusOnTap,
+                                          scopedFocus: control.togglesFocusWhileScoped,
+                                          hidesReadyBadge: control.isCompactBumperDrag))
             })
         }
         controllerProfile = profile
@@ -478,6 +500,21 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
         items.reversed().first { $0.contains(point) }
     }
 
+    /// A direct touch can miss the curved edge of a small Aim button by a few
+    /// points. Only use empty space inside that button's own bounding box.
+    /// An exact hit always wins. Editing, sliding and floating zones are unchanged.
+    private func playTarget(at point: CGPoint) -> Item? {
+        if let hit = hitItem(at: point) { return hit }
+        var candidate: Item?
+        for item in items where item.frame.contains(point) {
+            guard candidate == nil, capabilities[item.id]?.directAim == true,
+                  item.control.buttonAim.tuning.origin == .initialTouch,
+                  item.outline(inset: -4).contains(point) else { return nil }
+            candidate = item
+        }
+        return candidate
+    }
+
     private var practiceOnlyActions: Set<ControllerControlID> {
         allowTriggerControls ? [.guide, .share] : [.leftTrigger, .rightTrigger, .guide, .share]
     }
@@ -530,7 +567,7 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
             return
         }
         for touch in touches {
-            guard let target = hitItem(at: touch.location(in: self)), isPlayable(target.id) else { continue }
+            guard let target = playTarget(at: touch.location(in: self)), isPlayable(target.id) else { continue }
             let touchID = ObjectIdentifier(touch)
             if target.isTouchAim {
                 let occupied = captures.values.contains { if case .touchAim(let id) = $0 { return id == target.id }; return false }
@@ -987,7 +1024,11 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
                 } else if item.control.isAdvancedButton {
                     element.accessibilityTraits = [.button, .allowsDirectInteraction]
                     var values = [String]()
-                    if let state = buttonAimStates[id] { values.append(aimStateLabel(state)) }
+                    if capabilities[id]?.scopedFocus == true && latchedControls.contains(id) {
+                        values.append(buttonAimStates[id] == .focusPaused ? "Scope locked, Focus off" : "Scope locked, Focus on")
+                    } else if capabilities[id]?.togglesFocus == true && latchedControls.contains(id) {
+                        values.append(buttonAimStates[id] == .focusPaused ? "Aim locked, Focus off" : "Aim locked, Focus on")
+                    } else if let state = buttonAimStates[id] { values.append(aimStateLabel(state)) }
                     if let selected = buttonDirectionalSelections[id], let direction = selected.direction, selected.stage > 0 {
                         values.append("\(direction.rawValue.capitalized) stage \(selected.stage)")
                     }
@@ -995,6 +1036,19 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
                     if retainedSticks.contains(id) { values.append("Aim position retained") }
                     element.accessibilityValue = values.joined(separator: ", ")
                     element.accessibilityHint = "Direct touch: start on this button, then drag to aim or select directional actions. Lift deliberately for release actions. This button does not slide into another control. Release all clears held actions and alternate phases."
+                    if item.control.buttonAim.stickInputMapping == .driveAndBrake {
+                        element.accessibilityValue = activeControls.contains(id) ? "Driving" : "Ready"
+                        element.accessibilityHint = "Touch to accelerate. Drag sideways to steer. Slide up to brake left or down to brake right. Lift to release both pedals." +
+                            (item.control.buttonAim.nitroPayload.isEmpty ? "" : " Tap twice quickly for nitro.")
+                    } else if capabilities[id]?.scopedFocus == true {
+                        element.accessibilityHint = "Touch directly to aim. Hold to open the scope. Tap once to toggle Focus while scoped. Drag to aim. Double-tap to exit."
+                    } else if capabilities[id]?.togglesFocus == true {
+                        element.accessibilityHint = "Touch directly to aim. Hold to lock aim and Focus. Once locked, tap once to turn Focus off or on, drag to aim, or double-tap to exit both."
+                    } else if item.control.holdToLatchAimEnabled {
+                        element.accessibilityHint = capabilities[id]?.directAim == true
+                            ? "Touch to aim immediately. Drag to move the right stick. Hold to lock aim and activate extra actions. Double-tap to unlock. Release all clears this hold."
+                            : "Hold for the configured duration to activate. Drag to aim and double-tap to release. Release all clears this hold."
+                    }
                 } else if item.control.kind == .pageButton {
                     element.accessibilityTraits = [.button]
                     element.accessibilityHint = "Double-tap to change page. Changing pages releases held controls. Sliding onto this button does not activate it."
@@ -1004,7 +1058,12 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
                 } else {
                     element.accessibilityTraits = latchedControls.contains(id) ? [.button, .selected] : [.button]
                     element.accessibilityHint = "Double-tap activates the configured action. Hold Toggle buttons switch between held and released. Other buttons make a short press."
-                    if item.control.autoTapEnabled {
+                    if item.control.tapToHoldEnabled {
+                        element.accessibilityValue = latchedControls.contains(id) ? "On" : "Off"
+                        element.accessibilityHint = item.control.togglesStandaloneFocus
+                            ? "Double-tap to click both sticks together and switch Focus on or off. The game can end Focus on its own."
+                            : "Double-tap to switch this hold on or off."
+                    } else if item.control.autoTapEnabled {
                         element.accessibilityHint = "Double-tap to start repeating. Double-tap again to stop. Release all also stops repeating."
                     }
                     if capabilities[id]?.anyOutput == false {
@@ -1050,6 +1109,9 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
     private func isPressed(_ id: UUID) -> Bool {
         if autoCenterCommands[id] != nil { return allSticksAutoCenterEnabled }
         if cameraCommands[id] != nil { return cameraFollowSnapshot?.requestedEnabled == true }
+        // Two independently latched controls may share a stick click.
+        // Reflect this toggle's ownership, not another button's matching output.
+        if controllerProfile?.control(for: id)?.tapToHoldEnabled == true { return latchedControls.contains(id) }
         if activeControls.contains(id) { return true }
         guard let control = controllerProfile?.control(for: id), control.kind == .button,
               let capability = capabilities[id], !capability.desktop, !capability.targets.isEmpty else { return false }
@@ -1131,8 +1193,46 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
             outline.stroke()
         }
         let text = label(item.id)
+        if item.control.buttonAim.stickInputMapping == .driveAndBrake,
+           item.frame.width >= 88, item.frame.height >= 68 {
+            let color: UIColor = active ? Self.background : .label
+            let detail: UIColor = active ? Self.background : Self.cyan
+            let small = item.frame.height < 94
+            let offset = item.frame.height * (small ? 0.32 : 0.34)
+            let hasNitro = !item.control.buttonAim.nitroPayload.isEmpty
+            let middle = hasNitro ? item.center.y - 6 : item.center.y
+            drawText("↑ Brake L", at: CGPoint(x: item.center.x, y: item.center.y - offset),
+                     size: small ? 10 : 11, color: detail, verticallyCentered: true, weight: .semibold)
+            drawText("← Drive →", at: CGPoint(x: item.center.x, y: middle),
+                     size: small ? 13 : 15, color: color, verticallyCentered: true, weight: .bold)
+            if hasNitro {
+                drawText("2 taps · Nitro", at: CGPoint(x: item.center.x, y: item.center.y + 9),
+                         size: small ? 9 : 10, color: color, verticallyCentered: true, weight: .medium)
+            }
+            drawText("↓ Brake R", at: CGPoint(x: item.center.x, y: item.center.y + offset),
+                     size: small ? 10 : 11, color: detail, verticallyCentered: true, weight: .semibold)
+            return
+        }
+        let verticalSteering = item.control.buttonAim.enabled &&
+            item.control.buttonAim.stickInputMapping == .verticalToHorizontal &&
+            item.frame.height >= 80 && item.frame.height > item.frame.width
+        if verticalSteering {
+            let color: UIColor = active ? Self.background : .label
+            drawText("↑", at: CGPoint(x: item.center.x, y: item.frame.minY + 7),
+                     size: 14, color: color, weight: .semibold)
+            drawLabel(text, in: CGRect(x: item.frame.minX + 5, y: item.center.y - 26,
+                                      width: item.frame.width - 10, height: 52),
+                      size: min(11, max(9, item.radius * 0.4)), color: color, weight: .bold)
+            drawText("↓", at: CGPoint(x: item.center.x, y: item.frame.maxY - 24),
+                     size: 14, color: color, weight: .semibold)
+            return
+        }
         let noAction = item.control.kind == .button && !item.control.isLocalAction && capabilities[item.id]?.anyOutput == false
-        let advancedBadge: String? = !editing ? buttonAimStates[item.id].map(aimStateLabel) ?? buttonDirectionalSelections[item.id].flatMap { selection in
+        let aimBadge = buttonAimStates[item.id].flatMap { state -> String? in
+            if state == .idle && capabilities[item.id]?.hidesReadyBadge == true { return nil }
+            return aimStateLabel(state)
+        }
+        let advancedBadge: String? = !editing ? aimBadge ?? buttonDirectionalSelections[item.id].flatMap { selection in
             guard let direction = selection.direction, selection.stage > 0 else { return nil }
             return "\(direction.rawValue.uppercased()) \(selection.stage)"
         } : nil
@@ -1140,15 +1240,27 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
             ? CameraFollowPresentation.badge(cameraFollowSnapshot) : nil
         let centerBadge = !editing && autoCenterCommands[item.id] != nil
             ? (autoCenterMixed ? "MIXED" : allSticksAutoCenterEnabled ? "ON" : "OFF") : nil
-        let badge = centerBadge ?? cameraBadge ?? advancedBadge ?? (latched ? (item.control.autoTapEnabled ? "REPEAT" : "HOLD") : practiceOnly ? "PRACTICE" : partial ? "PARTIAL" : noAction ? "NO ACTION" : nil)
-        let size: CGFloat = text.count <= 2 ? min(22, item.radius * 0.72) : min(14, max(10, item.radius * 0.24))
-        let labelHeight = badge == nil ? min(40, item.radius * 1.2) : min(28, item.radius * 0.8)
+        let holdAim = item.control.holdToLatchAimEnabled
+        let pendingAim = buttonAimStates[item.id] == .aiming && capabilities[item.id]?.directAim == true
+        let lockedBadge: String
+        if capabilities[item.id]?.scopedFocus == true {
+            lockedBadge = buttonAimStates[item.id] == .focusPaused ? "SCOPE" : "+FOCUS"
+        } else if capabilities[item.id]?.togglesFocus == true {
+            lockedBadge = buttonAimStates[item.id] == .focusPaused ? "AIM" : "BOTH"
+        } else { lockedBadge = "ON" }
+        let holdAimBadge: String? = holdAim && !editing ? (latched ? lockedBadge : pendingAim ? "AIM" : "OFF") : nil
+        let heldLabel = item.control.tapToHoldEnabled ? "ON" : (item.control.autoTapEnabled ? "REPEAT" : "HOLD")
+        let fallbackBadge: String? = latched ? heldLabel : practiceOnly ? "PRACTICE" : partial ? "PARTIAL" : noAction ? "NO ACTION" : nil
+        let badge = centerBadge ?? cameraBadge ?? holdAimBadge ?? advancedBadge ?? fallbackBadge
+        let size: CGFloat = holdAim ? min(12, max(8, item.radius * 0.4)) :
+            text.count <= 2 ? min(22, item.radius * 0.72) : min(14, max(10, item.radius * 0.24))
+        let labelHeight = badge == nil ? min(40, item.radius * 1.2) : min(28, item.radius * (holdAim ? 1.2 : 0.8))
         let labelRect = CGRect(x: item.frame.minX + item.frame.width * 0.07,
                                y: item.center.y - labelHeight / 2 - (badge == nil ? 0 : 5),
                                width: item.frame.width * 0.86, height: labelHeight)
         drawLabel(text, in: labelRect, size: size, color: active ? Self.background : .label, weight: .bold)
         if let badge {
-            drawText(badge, at: CGPoint(x: item.center.x, y: item.center.y + 8),
+            drawText(badge, at: CGPoint(x: item.center.x, y: item.center.y + (holdAim ? item.radius * 0.5 : 8)),
                      size: latched ? 7 : 6.5, color: active ? Self.background : Self.muted, weight: .semibold)
         }
     }
@@ -1159,6 +1271,7 @@ final class ProfileCanvasView: UIView, UIGestureRecognizerDelegate {
         case .aiming: return "AIM"
         case .armed: return "ARMED"
         case .latchReady: return "LATCH READY"
+        case .focusPaused: return "AIM"
         case .waitingToFire: return "WAIT"
         case .alternateArmed: return "ALT READY"
         case .alternateAiming: return "ALT AIM"

@@ -15,8 +15,9 @@ struct AdvancedButtonSettingsView: View {
                     set: { enabled in
                         control.buttonDirectional.enabled = enabled
                         if enabled {
+                            control.holdToLatchAimEnabled = false
                             control.macroModeEnabled = false
-                            control.doubleTapRepeatEnabled = false
+                            control.tapToHoldEnabled = false; control.repeatGesture = .off
                             control.centerLeftStickBeforePress = false
                         }
                     }))
@@ -42,9 +43,10 @@ struct AdvancedButtonSettingsView: View {
                     get: { control.buttonAim.enabled },
                     set: { enabled in
                         control.buttonAim.enabled = enabled
+                        if !enabled { control.holdToLatchAimEnabled = false }
                         if enabled {
                             control.macroModeEnabled = false
-                            control.doubleTapRepeatEnabled = false
+                            control.tapToHoldEnabled = false; control.repeatGesture = .off
                             control.centerLeftStickBeforePress = false
                         }
                     }))
@@ -54,6 +56,7 @@ struct AdvancedButtonSettingsView: View {
                         Text("When touched").tag(ButtonAimPayloadTiming.immediate)
                         Text("When released").tag(ButtonAimPayloadTiming.sendOnRelease)
                     }.pickerStyle(.menu)
+                    .disabled(control.holdToLatchAimEnabled)
                     if control.buttonAim.payloadTiming == .sendOnRelease {
                         milliseconds("Delay after release", value: $control.buttonAim.releaseDelayMilliseconds)
                         Toggle("Cancel action outside button", isOn: $control.buttonAim.cancelOnBoundaryExit)
@@ -62,12 +65,59 @@ struct AdvancedButtonSettingsView: View {
                         }
                         Text("Aim while touching, then lift deliberately to send the action. Leaving the button's bounding rectangle can cancel it. Interruptions and canceled touches never fire the release action.")
                             .font(.footnote).foregroundStyle(.secondary)
+                    } else if control.togglesFocusWhileScoped {
+                        Text("Hold to enter the scope. Once locked, tap to turn Focus on or off while staying scoped. Drag to aim. Double-tap to exit.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if control.togglesFocusOnTap {
+                        Text("Touch to aim. Hold to lock aim and Focus. Tap once to send another pair of stick clicks to toggle Focus. Drag to move the right stick. Double-tap to exit both.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if control.holdToLatchAimEnabled {
+                        Text(control.directAimPressure != nil
+                             ? "Touch to aim immediately with LT. Drag to move the right stick. Hold to lock aim and start the other actions. Timed clicks run once. Double-tap to unlock."
+                             : "Hold to activate. Held actions stay pressed and timed clicks happen once. Touch again to aim without replaying clicks. Double-tap to release.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Text("The normal button action starts immediately while your finger also aims. Hold to toggle can keep the action held after the chosen hold duration.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     DisclosureGroup("Aim movement settings") {
                         ButtonAimTuningEditor(tuning: $control.buttonAim.tuning)
+                        if control.buttonAim.tuning.output.logicalStick != nil {
+                            Picker("Stick movement", selection: $control.buttonAim.stickInputMapping) {
+                                Text("Follow finger").tag(ButtonAimStickInputMapping.standard)
+                                Text("Up/down for steering").tag(ButtonAimStickInputMapping.verticalToHorizontal)
+                            }.pickerStyle(.menu)
+                            Toggle("Reverse left/right", isOn: $control.buttonAim.invertX)
+                            if control.buttonAim.stickInputMapping == .verticalToHorizontal {
+                                Text("Moving up or down steers left or right. Sideways movement is ignored, and the stick's forward/backward direction stays centered.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onChange(of: control.buttonAim.tuning.output) { _, output in
+                        if output.logicalStick == nil { resetStickTransform() }
+                    }
+                    if control.buttonAim.tuning.output == .leftStick {
+                        Button("Use Drive + Brake") {
+                            control.payload = "RT:1.0"
+                            control.buttonAim.stickInputMapping = .driveAndBrake
+                            control.buttonAim.invertX = false
+                            control.buttonAim.payloadTiming = .immediate
+                            control.buttonAim.alternate.enabled = false
+                            control.buttonAim.tuning.origin = .initialTouch
+                            control.buttonAim.tuning.autoCenter = true
+                            control.buttonAim.tuning.deadzone = 4
+                            control.buttonAim.tuning.fullDisplacement = 32
+                            control.buttonDirectional.enabled = false
+                            control.buttonBehavior.holdToggle = false
+                            control.holdToLatchAimEnabled = false
+                            control.autoTapEnabled = false
+                            control.tapToHoldEnabled = false; control.repeatGesture = .off
+                            control.centerLeftStickBeforePress = false
+                            control.macroModeEnabled = false
+                        }
+                        Text("Replaces this button’s action with full acceleration and braking. Slide sideways to drive or up and down to brake. You can choose a nitro button next.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     alternateSettings
                 }
@@ -84,7 +134,15 @@ struct AdvancedButtonSettingsView: View {
 
     private var alternateSettings: some View {
         Group {
-            Toggle("Alternate action", isOn: $control.buttonAim.alternate.enabled)
+            Toggle("Alternate action", isOn: Binding(
+                get: { control.buttonAim.alternate.enabled },
+                set: { enabled in
+                    control.buttonAim.alternate.enabled = enabled
+                    if enabled && control.buttonAim.hasStickInputTransform && control.buttonAim.alternate.tuning.output.logicalStick == nil {
+                        control.buttonAim.alternate.tuning.output = control.buttonAim.tuning.output
+                    }
+                }))
+                .disabled(control.holdToLatchAimEnabled)
             if control.buttonAim.alternate.enabled {
                 DisclosureGroup("Alternate settings") {
                     TextField("Alternate name (optional)", text: $control.buttonAim.alternate.displayName)
@@ -99,11 +157,18 @@ struct AdvancedButtonSettingsView: View {
                     DisclosureGroup("Alternate aim movement") {
                         ButtonAimTuningEditor(tuning: $control.buttonAim.alternate.tuning)
                     }
+                    .onChange(of: control.buttonAim.alternate.tuning.output) { _, output in
+                        if output.logicalStick == nil { resetStickTransform() }
+                    }
                     Text("After the base action arms Alternate, later touches use the alternate action. It stays in that phase until you hold for the reset time and lift deliberately. Release all resets every phase. A canceled touch never counts as a successful reset.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
+    }
+    private func resetStickTransform() {
+        control.buttonAim.stickInputMapping = .standard
+        control.buttonAim.invertX = false
     }
     private func stage(_ key: WritableKeyPath<ButtonDirectionStages, Double>) -> Binding<Double> {
         Binding(get: { (control.buttonDirectional.directions[direction] ?? .init())[keyPath: key] }, set: { value in
@@ -152,8 +217,10 @@ struct ButtonAimTuningEditor: View {
     @Binding var tuning: ButtonAimTuning
     var allowDpad = true
     var allowRetainedAim = true
+    var driving = false
     var body: some View {
         Group {
+            if !driving {
             Picker("Aim output", selection: $tuning.output) {
                 Text("Mouse • Practice").tag(ButtonAimOutput.mouse)
                 Text("Game mouse • Practice").tag(ButtonAimOutput.gameMouse)
@@ -161,13 +228,14 @@ struct ButtonAimTuningEditor: View {
                 Text("Right stick").tag(ButtonAimOutput.rightStick)
                 if allowDpad { Text("D-pad").tag(ButtonAimOutput.dpad) }
             }.pickerStyle(.menu)
+            }
             if tuning.output != .dpad {
-            Text("Aim sensitivity (0–5)")
+            Text(driving ? "Steering sensitivity (0–5)" : "Aim sensitivity (0–5)")
             TextField("Aim sensitivity", value: $tuning.sensitivity, format: .number.precision(.fractionLength(0...8)))
                 .keyboardType(.decimalPad).accessibilityLabel("Exact aim sensitivity")
             Slider(value: $tuning.sensitivity, in: 0...5, step: 0.05).accessibilityLabel("Aim sensitivity")
                 .accessibilityValue(tuning.sensitivity.formatted(.number.precision(.fractionLength(2))))
-            Toggle("Invert vertical movement", isOn: $tuning.invertY)
+            if !driving { Toggle("Invert vertical movement", isOn: $tuning.invertY) }
             }
             if tuning.output.isMouse {
                 Picker("Mouse response", selection: $tuning.mouseResponse) {
@@ -189,7 +257,7 @@ struct ButtonAimTuningEditor: View {
                     Text("Curved per axis").tag(StickResponseMode.perAxis)
                     Text("Curved radial").tag(StickResponseMode.radial)
                 }.pickerStyle(.menu)
-                origin("Aim origin", value: $tuning.origin)
+                if !driving { origin("Aim origin", value: $tuning.origin) }
                 if tuning.origin == .initialTouch {
                     pointSetting("Full stick distance", value: fullDistance, range: 1...1200)
                     pointSetting("Deadzone", value: deadzone, range: 0...1199)
@@ -227,6 +295,38 @@ struct ButtonAimTuningEditor: View {
                 .accessibilityValue("\(Int(value.wrappedValue.rounded())) points")
             Stepper("Change distance", value: value, in: range, step: 1).accessibilityLabel(title)
                 .accessibilityValue("\(Int(value.wrappedValue.rounded())) points")
+        }
+    }
+}
+
+@MainActor
+struct DrivePadSettingsView: View {
+    @Binding var control: ProfileControl
+    private static let choices = ["", "X360LS", "X360RS", "X360A", "X360B", "X360X", "X360Y",
+                                  "X360LB", "X360RB", "X360UP", "X360DOWN", "X360LEFT", "X360RIGHT",
+                                  "X360BACK", "X360START"]
+    private static let names = ["Off", "Left stick click (LS)", "Right stick click (RS)", "A", "B", "X", "Y",
+                                "LB", "RB", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "View", "Menu"]
+    var body: some View {
+        Section("Drive + Brake") {
+            Text("Touch to accelerate. Drag left or right to steer. Slide up to brake left or down to brake right. Move sideways again to accelerate. Lift to release.")
+            Picker("Double-tap for nitro", selection: $control.buttonAim.nitroPayload) {
+                ForEach(Self.choices.indices, id: \.self) { index in
+                    Text(Self.names[index]).tag(Self.choices[index])
+                }
+                if !Self.choices.contains(control.buttonAim.nitroPayload) {
+                    Text(control.buttonAim.nitroPayload).tag(control.buttonAim.nitroPayload)
+                }
+            }.pickerStyle(.menu)
+            Text("Tap twice quickly in the same spot. You can keep your finger down on the second tap to keep steering.")
+                .font(.footnote).foregroundStyle(.secondary)
+            DisclosureGroup("Steering settings") {
+                ButtonAimTuningEditor(tuning: $control.buttonAim.tuning, driving: true)
+            }
+            Button("Return to acceleration and steering only") {
+                control.buttonAim.stickInputMapping = .standard
+                control.buttonAim.nitroPayload = ""
+            }
         }
     }
 }

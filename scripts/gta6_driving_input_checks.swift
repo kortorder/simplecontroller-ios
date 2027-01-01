@@ -14,7 +14,7 @@ struct VerifyGTA6ActualInputs {
         let candidateRaw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let before = try ControllerProfileLibraryCodec.decode(beforeRaw)
         let candidate = try ControllerProfileLibraryCodec.decode(candidateRaw)
-        let profile = candidate.profiles.first { $0.id.uuidString == "FE38F861-119A-49F1-8347-1BCF69676076" }!
+        let profile = candidate.activeProfile
         let previous = before.profiles.first { $0.id == profile.id }!
         let walk = profile.pages.first { $0.name == "Walk" }!
         let drive = profile.pages.first { $0.name == "Drive" }!

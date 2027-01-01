@@ -3,6 +3,8 @@ import Foundation
 /// Deterministic, bounded owner leases for captured directional-button and Button Aim gestures.
 /// No platform timer or receiver behavior is assumed by this model.
 struct ButtonGestureRuntime: Sendable {
+    private static let doubleTapWindow = 0.35
+    private static let focusClickDuration = 0.15
     enum Slot: Hashable, Sendable { case base, alternate, first, second }
     struct Lease: Sendable {
         let activationID = UUID()
@@ -14,6 +16,9 @@ struct ButtonGestureRuntime: Sendable {
     }
     struct DetachedPulse: Sendable { var value:Double; var expires:Double }
     struct Analog: Sendable { var channel: ControllerControlID; var position: StickPosition; var retained: Bool }
+    enum ScopeClick: Sendable {
+        case waiting, pressed, released(focusAllowedAt: Double)
+    }
     struct Session: Sendable {
         var contact: Int?
         var origin: ButtonPointerSample
@@ -44,6 +49,35 @@ struct ButtonGestureRuntime: Sendable {
         var macrosSuppressed = false
         var suppressedMacroChannels: Set<FixedStickChannel> = []
         var directionalSuppressed = false
+        var contactBeganAt: Double = 0
+        var tapEligible = false
+        var secondTap = false
+        var firstTapEndedAt: Double?
+        var firstTapPoint: ButtonPointerSample?
+        var drivePedal: TriggerChannel?
+        var nitroUntil: Double?
+        // GTA toggles Focus on a new LS+RS press. The badge tracks requested
+        // state only. Each request sends a short chord, including the OFF request.
+        var focusToggleAt: Double?
+        var focusClickUntil: Double?
+        var focusPaused = false
+        var scopeClick: ScopeClick?
+
+        // Don't let the two-stick gesture share the opening RS press. Use the
+        // release we actually observed, including when a timer woke up late.
+        var nextFocusToggle: Double? {
+            guard let due = focusToggleAt else { return nil }
+            switch scopeClick {
+            case .waiting, .pressed: return nil
+            case .released(let allowed): return max(due, allowed)
+            case nil: return due
+            }
+        }
+
+        mutating func resetTaps() {
+            firstTapEndedAt = nil; firstTapPoint = nil
+            tapEligible = false; secondTap = false
+        }
     }
     struct Claims: Sendable {
         var actions: Set<ControllerControlID> = []
@@ -54,19 +88,32 @@ struct ButtonGestureRuntime: Sendable {
         var producing: Set<UUID> = []
     }
     private var controls: [UUID: ProfileControl]
+    private let directAimPressure: [UUID: Double]
+    func isDirectAim(_ id: UUID) -> Bool { directAimPressure[id] != nil }
+    private let focusControls: Set<UUID>
+    private let scopeControls: Set<UUID>
     private var basePrograms: [UUID: ControllerPayloadProgram]
     private var alternatePrograms: [UUID: ControllerPayloadProgram]
+    private var nitroActions: [UUID: Set<ControllerControlID>]
     private var directionPrograms: [UUID: [StickDirection: [ControllerPayloadProgram]]]
     private var turboInterval: Double?
     private(set) var sessions: [UUID: Session] = [:]
     private(set) var contacts: [Int: UUID] = [:]
     private var feedback: [ButtonFeedback] = []
     private(set) var takeoverChannels: Set<ControllerControlID> = []
-    init(profile: ControllerProfile) {
+    init(profile: ControllerProfile, startTriggerAimOnTouch: Bool = false) {
         let advanced = profile.controls.filter(\.isAdvancedButton)
         controls = Dictionary(uniqueKeysWithValues: advanced.map { ($0.id,$0) })
+        directAimPressure = startTriggerAimOnTouch ? controls.compactMapValues { $0.directAimPressure } : [:]
+        focusControls = startTriggerAimOnTouch ? Set(advanced.filter(\.togglesFocusOnTap).map(\.id)) : []
+        scopeControls = startTriggerAimOnTouch ? Set(advanced.filter(\.togglesFocusWhileScoped).map(\.id)) : []
         basePrograms = Dictionary(uniqueKeysWithValues: advanced.map { ($0.id, try! $0.payloadProgram()) })
         alternatePrograms = Dictionary(uniqueKeysWithValues: advanced.map { ($0.id, try! advancedButtonProgram($0.buttonAim.alternate.payload)) })
+        nitroActions = Dictionary(uniqueKeysWithValues: advanced.compactMap { control in
+            guard control.buttonAim.enabled, control.buttonAim.stickInputMapping == .driveAndBrake,
+                  !control.buttonAim.nitroPayload.isEmpty else { return nil }
+            return (control.id, try! advancedButtonProgram(control.buttonAim.nitroPayload).outputTargets)
+        })
         directionPrograms = Dictionary(uniqueKeysWithValues: advanced.map { control in
             (control.id, Dictionary(uniqueKeysWithValues: StickDirection.allCases.map { direction in
                 let stage = control.buttonDirectional.directions[direction]!
@@ -101,10 +148,19 @@ struct ButtonGestureRuntime: Sendable {
         feedback.removeAll { ids.contains($0.control) }; takeoverChannels.subtract(removedChannels)
     }
     mutating func drainFeedback() -> [ButtonFeedback] { let result=feedback; feedback.removeAll(keepingCapacity:true); return result }
+    mutating func noteAcceptedControl(_ id: UUID) {
+        for key in sessions.keys where key != id && (controls[key]?.holdToLatchAimEnabled == true || nitroActions[key] != nil) {
+            sessions[key]?.resetTaps()
+        }
+    }
     mutating func consumeTakeovers() -> Set<ControllerControlID> { let result=takeoverChannels; takeoverChannels.removeAll(); return result }
     var active: Set<UUID> { Set(contacts.values) }
     var latched: Set<UUID> { Set(sessions.filter { $0.value.latched }.keys) }
-    var visuals: [UUID:ButtonAimVisualState] { sessions.filter { controls[$0.key]?.buttonAim.enabled == true }.mapValues(\.visual) }
+    var visuals: [UUID:ButtonAimVisualState] {
+        sessions.filter { controls[$0.key]?.buttonAim.enabled == true }.mapValues {
+            $0.focusPaused ? .focusPaused : $0.visual
+        }
+    }
     var phases: [UUID:ButtonAlternatePhase] { sessions.mapValues(\.phase) }
     var selections: [UUID:ButtonDirectionalSelection] { sessions.mapValues(\.selection) }
     var analogs: [UUID:Analog] { sessions.compactMapValues(\.analog) }
@@ -159,7 +215,7 @@ struct ButtonGestureRuntime: Sendable {
         // A new direct touch cancels a pending delayed Base, or completes a previous finite Alternate.
         if s.fireDeadline != nil { cancelState(&s, alternate:false) }
         if s.finiteDeadline != nil || s.unlatchDeadline != nil { completeAlternate(&s, control:c, time:time, immediate:true) }
-        if c.buttonAim.enabled && s.phase == .base && s.latched {
+        if c.buttonAim.enabled && s.phase == .base && s.latched && !c.holdToLatchAimEnabled {
             s.modified.end(.base, at: time)
             s.latched=false; s.leases[.base]=nil; s.suppressGesture=true
             s.contact=contact; s.origin=sample; s.sample=sample; s.visual = .idle
@@ -167,12 +223,29 @@ struct ButtonGestureRuntime: Sendable {
         }
         let tune = s.phase == .base ? c.buttonAim.tuning : c.buttonAim.alternate.tuning
         let retainedElsewhereOnSurface = s.analog.map { $0.retained && $0.channel != tune.output.logicalStick } ?? false
-        let shouldDefer = !tune.autoCenter || retainedElsewhereOnSurface || tune.output.logicalStick.map { retained.contains($0) } == true
+        let channelIsOccupied = tune.output.logicalStick.map { channel in
+            occupied.contains(channel) || sessions.contains { $0.key != id && $0.value.analog?.channel == channel && $0.value.analog?.retained == false }
+        } ?? false
+        // Trigger contact is independent of camera ownership. Capture the touch
+        // without taking an active stick away from another finger.
+        let shouldDefer = !tune.autoCenter || retainedElsewhereOnSurface || tune.output.logicalStick.map { retained.contains($0) } == true ||
+            ((c.holdToLatchAimEnabled || directAimPressure[id] != nil) && channelIsOccupied)
         if c.buttonAim.enabled, let channel=tune.output.logicalStick, !shouldDefer,
            occupied.contains(channel) || sessions.contains(where: { $0.key != id && $0.value.analog?.channel == channel && $0.value.analog?.retained == false }) { return false }
         s.contact=contact; s.origin=sample; s.sample=sample; s.selection = .init(); s.previousMouse = .zero
         s.boundaryCancelled=false; s.resetReady=false; s.holdReady=false; s.suppressGesture=false; s.aimSuppressed=false
         s.holdDeadline=nil; s.resetDeadline=nil; s.aimDeferred=false
+        if c.holdToLatchAimEnabled || nitroActions[id] != nil {
+            s.contactBeganAt = time
+            let stillBoosting = s.nitroUntil.map { !GestureDeadline.reached($0, at: time) } ?? false
+            s.tapEligible = (s.latched || nitroActions[id] != nil) && sample.isInside && !stillBoosting
+            s.secondTap = s.tapEligible && s.firstTapEndedAt.map { time <= $0 + Self.doubleTapWindow + 1e-10 } == true &&
+                s.firstTapPoint.map { hypot(sample.x - $0.x, sample.y - $0.y) <= 24 } == true
+            // The second down can arrive just before the deadline and lift after
+            // it. Cancel the pending toggle now, even if it becomes a drag.
+            if s.secondTap { s.focusToggleAt = nil }
+            else { s.firstTapEndedAt = nil; s.firstTapPoint = nil }
+        }
         if c.buttonAim.enabled {
             // Starting the shared mouse aim session ends this surface's old retained stick.
             // D-pad has a separate session and does not touch that retained analog owner.
@@ -183,7 +256,21 @@ struct ButtonGestureRuntime: Sendable {
             }
             if s.phase == .base {
                 let base = basePrograms[id]!
-                if base.hasModifiers {
+                if c.buttonAim.stickInputMapping == .driveAndBrake {
+                    // One pedal per contact. Global turbo/hold cannot interrupt either pedal.
+                    s.drivePedal = .right
+                    s.visual = .aiming
+                    if s.secondTap {
+                        // Start on the second down so the driver can immediately drag again.
+                        s.nitroUntil = time + Double(ControllerPayloadProgram.defaultMacroPressMilliseconds) / 1000
+                        s.resetTaps()
+                    }
+                } else if c.holdToLatchAimEnabled {
+                    // Before lock, only LT and aim motion are live. The full payload,
+                    // including one-shot clicks, starts once at the original deadline.
+                    s.visual = s.latched ? .latchReady : (directAimPressure[id] != nil ? .aiming : .armed)
+                    if !s.latched { s.holdDeadline = time + Double(c.buttonBehavior.holdMilliseconds) / 1000 }
+                } else if base.hasModifiers {
                     let turbo = turboInterval.flatMap { interval -> ModifiedPayloadRuntime<Slot>.Cycle? in
                         guard c.buttonAim.payloadTiming == .immediate && !c.buttonDirectional.enabled && !base.containsLegacyWaitOrPulse else { return nil }
                         return .init(period: interval, width: min(0.1, interval - 0.005))
@@ -220,7 +307,16 @@ struct ButtonGestureRuntime: Sendable {
         guard let id=contacts[contact],let c=controls[id],var s=sessions[id],!s.suppressGesture else { return [] }
         var motion:[PointerDelta]=[]
         let tune=s.phase == .base ? c.buttonAim.tuning : c.buttonAim.alternate.tuning
+        let directAim = directAimPressure[id] != nil
+        // A small aiming correction must not count as half of a double-tap.
+        // Leave some room for fingertip jitter on intentional stationary taps.
+        let tapTolerance = directAim ? min(12, max(4, tune.deadzone)) : 12
+        let takeoverThreshold = directAim && tune.origin == .initialTouch ? tune.deadzone : 8
         for sample in samples {
+            if (c.holdToLatchAimEnabled || nitroActions[id] != nil) && (!sample.isInside || hypot(sample.x - s.origin.x, sample.y - s.origin.y) > tapTolerance) {
+                // Inspect every coalesced point: an out-and-back aim drag is never a tap.
+                s.resetTaps()
+            }
             let activeProgram = s.phase == .base ? basePrograms[id]! : alternatePrograms[id]!
             let boundaryUsesRelease = activeProgram.hasModifiers ?
                 activeProgram.modifiers.contains { $0.timing == .sendOnRelease || ($0.timing == nil && timing(c,s) == .sendOnRelease) } :
@@ -253,9 +349,17 @@ struct ButtonGestureRuntime: Sendable {
                     s.selection=next
                 }
             }
-            if c.buttonAim.enabled && !s.aimSuppressed {
+            if c.buttonAim.enabled && !s.aimSuppressed && (!c.holdToLatchAimEnabled || s.latched || directAim) {
+                if let pedal = s.drivePedal {
+                    s.drivePedal = Self.selectPedal(sample: sample, origin: s.origin, tuning: tune, current: pedal)
+                    // A short steering or braking stroke is not the first half of a boost,
+                    // even if it returns to the origin before the finger lifts.
+                    if max(abs(sample.x - s.origin.x), abs(sample.y - s.origin.y)) > tune.deadzone {
+                        s.resetTaps()
+                    }
+                }
                 if s.aimDeferred, let channel=tune.output.logicalStick,
-                   hypot(sample.x-s.origin.x,sample.y-s.origin.y) > 8, !occupied.contains(channel), !sessions.contains(where: { $0.key != id && $0.value.analog?.channel == channel && $0.value.analog?.retained == false }) {
+                   Self.takeoverDistance(sample: sample, origin: s.origin, mapping: c.buttonAim.stickInputMapping) > takeoverThreshold, !occupied.contains(channel), !sessions.contains(where: { $0.key != id && $0.value.analog?.channel == channel && $0.value.analog?.retained == false }) {
                     s.analog = .init(channel:channel,position:.zero,retained:false); s.aimDeferred=false
                     takeoverChannels.insert(channel)
                 }
@@ -271,7 +375,10 @@ struct ButtonGestureRuntime: Sendable {
                         if abs(delta.dx)>=0.02 || abs(delta.dy)>=0.02 { motion.append(delta) }
                     }
                 } else if tune.output == .dpad { s.dpad=Self.dpad(sample:sample,origin:s.origin,tuning:tune) }
-                else if !s.aimDeferred,s.analog != nil { s.analog?.position=Self.vector(sample:sample,origin:s.origin,tuning:tune) }
+                else if !s.aimDeferred,s.analog != nil {
+                    s.analog?.position = Self.vector(sample: sample, origin: s.origin, tuning: tune,
+                        mapping: c.buttonAim.stickInputMapping, invertX: c.buttonAim.invertX, drivePedal: s.drivePedal)
+                }
             }
             s.sample=sample
         }
@@ -281,6 +388,9 @@ struct ButtonGestureRuntime: Sendable {
     }
     mutating func end(contact:Int,time:Double,cancelled:Bool) {
         guard let id=contacts.removeValue(forKey:contact),let c=controls[id],var s=sessions[id] else { return }
+        if c.holdToLatchAimEnabled, !cancelled, let due = s.holdDeadline, GestureDeadline.reached(due, at: time) {
+            activateHoldToLatch(&s, id: id, control: c, deadline: due, observedAt: time)
+        }
         s.contact=nil; s.holdDeadline=nil; s.resetDeadline=nil
         // A global On request also ends an old retained vector when a deferred
         // touch lifts. Saved mixed Base/Alternate behavior keeps its legacy rule.
@@ -290,6 +400,34 @@ struct ButtonGestureRuntime: Sendable {
         if s.suppressGesture && !cancelled { s.suppressGesture=false; sessions[id]=s; return }
         if cancelled {
             cancelState(&s,alternate:s.phase != .base); sessions[id]=s; cue(id,.cancelled); return
+        }
+        if s.drivePedal != nil {
+            s.drivePedal = nil
+            if s.tapEligible && time <= s.contactBeganAt + 0.25 + 1e-10 {
+                s.firstTapEndedAt = time; s.firstTapPoint = s.origin
+            } else { s.resetTaps() }
+            s.tapEligible = false
+            finishAim(&s, tuning: c.buttonAim.tuning)
+            s.visual = .idle
+            sessions[id] = s; return
+        }
+        if c.holdToLatchAimEnabled {
+            let quickTap = s.latched && s.tapEligible && time <= s.contactBeganAt + 0.25 + 1e-10
+            if quickTap && s.secondTap {
+                cancelState(&s, alternate: false)
+            } else {
+                if quickTap {
+                    s.firstTapEndedAt = time; s.firstTapPoint = s.origin
+                    if focusControls.contains(id) || scopeControls.contains(id) {
+                        s.focusToggleAt = time + Self.doubleTapWindow
+                    }
+                } else { s.firstTapEndedAt = nil; s.firstTapPoint = nil }
+                if s.latched || directAimPressure[id] != nil { finishAim(&s, tuning: c.buttonAim.tuning) }
+                else { s.analog = nil; s.dpad = []; s.aimDeferred = false }
+                s.visual = idleVisual(s)
+            }
+            s.tapEligible = false; s.secondTap = false
+            sessions[id] = s; return
         }
         if !c.buttonAim.enabled { s.modified.end(.base, at: time); s.leases[.base]=nil; s.visual = .idle; sessions[id]=s; return }
         if s.boundaryCancelled {
@@ -349,6 +487,10 @@ struct ButtonGestureRuntime: Sendable {
     private func cancelState(_ s:inout Session,alternate:Bool) {
         s.contact=nil; s.holdDeadline=nil; s.resetDeadline=nil; s.fireDeadline=nil; s.finiteDeadline=nil; s.unlatchDeadline=nil
         s.detachedPulses.removeAll()
+        s.resetTaps()
+        s.drivePedal = nil; s.nitroUntil = nil
+        s.focusToggleAt = nil; s.focusClickUntil = nil; s.focusPaused = false
+        s.scopeClick = nil
         if alternate && s.latched { s.modified.cancel { $0 != .base } }
         else { s.modified = .init() }
         s.analog=nil; s.dpad=[]; s.aimDeferred=false; s.resetReady=false; s.holdReady=false; s.previousMouse = .zero
@@ -388,14 +530,82 @@ struct ButtonGestureRuntime: Sendable {
         }
         s.resetReady=false; finishAim(&s,tuning:c.buttonAim.alternate.tuning); s.visual=idleVisual(s)
     }
+    private func activateHoldToLatch(_ s: inout Session, id: UUID, control: ProfileControl, deadline: Double, observedAt time: Double) {
+        s.holdDeadline = nil; s.holdReady = true; s.latched = true
+        if focusControls.contains(id) {
+            s.focusPaused = false
+            s.focusClickUntil = time + Self.focusClickDuration
+        } else if scopeControls.contains(id) {
+            s.focusPaused = true
+            s.scopeClick = .waiting
+        }
+        let program = basePrograms[id]!
+        if HoldToLatchAimPayload.usesTimedActivation(program) {
+            // Start once at the observed activation: a late timer must not consume
+            // a click before it reaches output. Retouches reuse this same bank.
+            s.modified.start(.base, program: program, at: time, includePlain: true)
+        } else {
+            s.leases[.base] = Lease(program: program, start: deadline)
+        }
+        // Neither path inherits profile-wide Turbo. Analog lift policy is unchanged.
+        s.visual = .latchReady
+        guard !s.aimSuppressed else { return }
+        let tune = control.buttonAim.tuning
+        if !s.aimDeferred, s.analog != nil { s.analog?.position = Self.vector(sample: s.sample, origin: s.origin, tuning: tune, mapping: control.buttonAim.stickInputMapping, invertX: control.buttonAim.invertX) }
+        if tune.output == .dpad { s.dpad = Self.dpad(sample: s.sample, origin: s.origin, tuning: tune) }
+    }
+    /// Accessibility activation is an intentional on/off action, without a fabricated
+    /// hold, future clock advance, or analog movement. Physical touches still use the deadline.
+    mutating func toggleHoldToLatch(control id: UUID, at time: Double) {
+        guard let control = controls[id], control.holdToLatchAimEnabled else { return }
+        let sample = ButtonPointerSample(x: control.resolvedWidth / 2, y: control.resolvedHeight / 2,
+                                         width: control.resolvedWidth, height: control.resolvedHeight)
+        var s = sessions[id] ?? Session(origin: sample, sample: sample)
+        let wasLatched = s.latched
+        contacts = contacts.filter { $0.value != id }
+        cancelState(&s, alternate: false)
+        if !wasLatched {
+            activateHoldToLatch(&s, id: id, control: control, deadline: time, observedAt: time)
+            // D-pad aim also requires a physical contact; this action owns only Base.
+            s.dpad = []
+        }
+        sessions[id] = s
+        if !wasLatched { cue(id, .latchReady) }
+    }
     mutating func advance(to time:Double) {
         for id in Array(sessions.keys) {
             guard let c=controls[id], var s=sessions[id] else { continue }
             s.modified.advance(to: time)
+            if let until = s.focusClickUntil, GestureDeadline.reached(until, at: time) {
+                s.focusClickUntil = nil
+            }
+            switch s.scopeClick {
+            case .waiting:
+                if s.modified.claims(for: .base, at: time).actions.contains(.rightStickClick) {
+                    s.scopeClick = .pressed
+                }
+            case .pressed:
+                if !s.modified.claims(for: .base, at: time).actions.contains(.rightStickClick) {
+                    s.scopeClick = .released(focusAllowedAt: time + 0.100)
+                }
+            case .released, nil: break
+            }
+            if let due = s.nextFocusToggle, GestureDeadline.reached(due, at: time) {
+                s.focusToggleAt = nil
+                if s.latched {
+                    s.focusPaused.toggle()
+                    // Start on the observed frame so late wakeups still send a full click.
+                    s.focusClickUntil = time + Self.focusClickDuration
+                }
+            }
+            if let deadline = s.nitroUntil, GestureDeadline.reached(deadline, at: time) { s.nitroUntil = nil }
             if let due=s.holdDeadline,GestureDeadline.reached(due, at: time) {
-                s.holdDeadline=nil; s.holdReady=true
-                if c.buttonAim.payloadTiming == .immediate || basePrograms[id]!.hasModifiers { s.latched=true }
-                s.visual = .latchReady
+                if c.holdToLatchAimEnabled { activateHoldToLatch(&s, id: id, control: c, deadline: due, observedAt: time) }
+                else {
+                    s.holdDeadline=nil; s.holdReady=true
+                    if c.buttonAim.payloadTiming == .immediate || basePrograms[id]!.hasModifiers { s.latched=true }
+                    s.visual = .latchReady
+                }
                 // Immediate pulse mode is fixed at activation in the source; do not restart it.
                 cue(id,.latchReady)
             }
@@ -414,6 +624,9 @@ struct ButtonGestureRuntime: Sendable {
         var due:[Double]=[]
         for s in sessions.values {
             if let next = s.modified.nextDeadline(after: time) { due.append(next) }
+            if let deadline = s.nitroUntil { due.append(deadline) }
+            if let toggle = s.nextFocusToggle { due.append(toggle) }
+            if let until = s.focusClickUntil { due.append(until) }
             due += s.detachedPulses.values.map(\.expires)
             due += [s.holdDeadline,s.resetDeadline,s.fireDeadline,s.finiteDeadline,s.unlatchDeadline].compactMap{$0}
             for lease in s.leases.values {
@@ -461,6 +674,15 @@ struct ButtonGestureRuntime: Sendable {
         var result=Claims()
         for (id,s) in sessions {
             var own=Claims(); own.actions.formUnion(s.dpad)
+            // This contact-only claim ends atomically on lift, cancellation or
+            // latch. A latch replaces it with the full program at the same time.
+            if s.contact != nil, s.holdDeadline != nil, !s.latched, let amount = directAimPressure[id] {
+                own.pressure[.left] = amount
+            }
+            if let pedal = s.drivePedal { own.pressure[pedal] = 1 }
+            if let deadline = s.nitroUntil, !GestureDeadline.reached(deadline, at: time), let actions = nitroActions[id] {
+                own.actions.formUnion(actions)
+            }
             for (channel,pulse) in s.detachedPulses where !GestureDeadline.reached(pulse.expires, at: time) { own.pressure[channel]=pulse.value }
             // Source Alternate overrides Base within one surface; independent surfaces still use MAX.
             let timed = s.modified.claimsBySlot(at: time)
@@ -491,6 +713,15 @@ struct ButtonGestureRuntime: Sendable {
                 }
                 for (channel,value) in pressures where value > 0 { own.pressure[channel]=value }
             }
+            // Keep the original LT and analog leases. Suppress only this
+            // button's two clicks between pulses, before merging other owners.
+            if focusControls.contains(id) && s.focusClickUntil == nil {
+                own.actions.remove(.leftStickClick)
+                own.actions.remove(.rightStickClick)
+            } else if s.scopeClick != nil && s.focusClickUntil != nil {
+                // This transient chord never restarts the scope payload or LT.
+                own.actions.formUnion([.leftStickClick, .rightStickClick])
+            }
             result.actions.formUnion(own.actions);result.keys.formUnion(own.keys);result.mouse.formUnion(own.mouse)
             if !own.mouse.isEmpty { result.mouseOwners.insert(id) }
             for (channel,value) in own.pressure { result.pressure[channel]=max(result.pressure[channel] ?? 0,value) }
@@ -498,9 +729,42 @@ struct ButtonGestureRuntime: Sendable {
         }
         return result
     }
-    static func vector(sample:ButtonPointerSample,origin:ButtonPointerSample,tuning:ButtonAimTuning) -> StickPosition {
+    private static func takeoverDistance(sample: ButtonPointerSample, origin: ButtonPointerSample, mapping: ButtonAimStickInputMapping) -> Double {
+        mapping == .verticalToHorizontal ? abs(sample.y - origin.y) : hypot(sample.x - origin.x, sample.y - origin.y)
+    }
+    /// Keep the current pedal along the diagonal and through center. In particular, a
+    /// driver braking left then right must not get a burst of gas crossing the center.
+    private static func selectPedal(sample: ButtonPointerSample, origin: ButtonPointerSample,
+                                    tuning: ButtonAimTuning, current: TriggerChannel) -> TriggerChannel {
+        let x = abs(sample.x - origin.x), y = abs(sample.y - origin.y)
+        let travel = max(x, y)
+        guard travel > tuning.deadzone else { return current }
+        let margin = max(min(4, tuning.fullDisplacement * 0.2), travel * 0.12)
+        // Give a steering finger one extra point of vertical drift before braking.
+        // Keep the return to acceleration at its original threshold.
+        let brakeEntryMargin = margin + 1
+        if y - x > brakeEntryMargin { return .left }
+        if x - y > margin { return .right }
+        return current
+    }
+    static func vector(sample:ButtonPointerSample,origin:ButtonPointerSample,tuning:ButtonAimTuning,mapping:ButtonAimStickInputMapping = .standard,invertX:Bool = false,drivePedal: TriggerChannel? = nil) -> StickPosition {
         let raw:StickPosition
-        if tuning.origin == .controlCenter { raw = .init(x:min(1,max(-1,(sample.x-sample.width/2)/(sample.width/2))),y:min(1,max(-1,(sample.y-sample.height/2)/(sample.height/2)))) }
+        if mapping == .driveAndBrake {
+            let pedal = drivePedal ?? selectPedal(sample: sample, origin: origin, tuning: tuning, current: .right)
+            // Match the corrected vertical brake panel's reversed steering polarity.
+            let delta = pedal == .left ? origin.y - sample.y : sample.x - origin.x
+            raw = steeringAxis(displacement: delta, tuning: tuning)
+        } else if mapping == .verticalToHorizontal {
+            // Ignore horizontal travel before deadzone and response normalization:
+            // sideways drift must not change steering magnitude or steal a retained stick.
+            let displacement = sample.y - (tuning.origin == .controlCenter ? sample.height / 2 : origin.y)
+            if tuning.origin == .controlCenter {
+                raw = .init(x: min(1, max(-1, displacement / (sample.height / 2))))
+            } else {
+                raw = steeringAxis(displacement: displacement, tuning: tuning)
+            }
+        }
+        else if tuning.origin == .controlCenter { raw = .init(x:min(1,max(-1,(sample.x-sample.width/2)/(sample.width/2))),y:min(1,max(-1,(sample.y-sample.height/2)/(sample.height/2)))) }
         else {
             let x=sample.x-origin.x,y=sample.y-origin.y,m=hypot(x,y)
             if m<=tuning.deadzone || m==0 { return .zero }
@@ -509,7 +773,13 @@ struct ButtonGestureRuntime: Sendable {
         }
         let mapped=StickResponseSettings(mode:tuning.stickResponse,sensitivity:tuning.sensitivity).applyValidated(raw)
         // Native GamepadState uses +Y up; local pointer uses +Y down.
-        return .init(x:mapped.x,y:mapped.y*(tuning.invertY ? 1:-1))
+        return .init(x:mapped.x*(invertX ? -1:1),y:mapped.y*(tuning.invertY ? 1:-1))
+    }
+    private static func steeringAxis(displacement: Double, tuning: ButtonAimTuning) -> StickPosition {
+        let distance = abs(displacement)
+        guard distance > tuning.deadzone else { return .zero }
+        let magnitude = min(1, (distance - tuning.deadzone) / max(1, tuning.fullDisplacement - tuning.deadzone))
+        return .init(x: displacement < 0 ? -magnitude : magnitude)
     }
     static func dpad(sample:ButtonPointerSample,origin:ButtonPointerSample,tuning:ButtonAimTuning) -> Set<ControllerControlID> {
         let x=sample.x-(tuning.dpadOrigin == .controlCenter ? sample.width/2:origin.x)

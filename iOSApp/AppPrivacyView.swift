@@ -9,7 +9,7 @@ struct AppPrivacyView: View {
                     Text("Simple Controller")
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text("Updated November 21, 2026")
+                    Text("Updated December 31, 2026")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text("Published by the Simple Controller project.")
@@ -17,7 +17,7 @@ struct AppPrivacyView: View {
                 }
 
                 PrivacyPolicySection("Data stored and used on your device", paragraphs: [
-                    "The app saves your profiles, control layouts, reusable settings, calibration summaries, display preferences, quick-start guide progress, bridge address and port, protocol settings, and recovery copies in its local app storage. It also saves a short-lived connection-resume record so it can decide whether to resume a connection after a brief interruption. These records support the app’s features; they are not sent to a developer-operated service.",
+                    "The app saves your profiles, control layouts, reusable settings, calibration summaries, display preferences, quick-start guide progress, bridge address and port, protocol settings, and recovery copies in its local app storage. The app also stores your per-profile aim boost and connection preferences on this iPhone. It can reconnect to a saved destination when you reopen the app. It clears previous button presses and held actions before resuming. The developer does not receive these settings.",
                     "Touch positions, timing, contact-size measurements, and force measurements where your device supports them are processed to operate controls and calibrate touch behavior. Raw calibration samples remain in the calibration view’s memory and are discarded when it closes. Calibration summaries you choose to apply or save become part of your saved settings and profiles. The app does not use these measurements to identify you.",
                     "The app does not access your camera, microphone, location, contacts, or photo library. The Camera Follow feature refers to simulated game-camera behavior, not your iPhone camera."
                 ])
@@ -29,6 +29,7 @@ struct AppPrivacyView: View {
                 ])
 
                 PrivacyPolicySection("Controller connections", paragraphs: [
+                    "When automatic Pico discovery is enabled, the app looks up the paired bridge’s service name on local Wi-Fi using Bonjour. This name includes the Pico’s Wi-Fi hardware identifier. The app stores the identifier and last confirmed address locally. Other devices on the network may see the lookup. Use a trusted network.",
                     "When you connect a console bridge or Mac/Windows receiver, the app sends controller state, connection/session tokens, sequence numbers, and protocol messages to the configured IPv4 address and port, normally a device on your local network. Controller state includes supported buttons, sticks, directional-pad input, and trigger values. Computer receiver mode also sends assigned keyboard keys, mouse buttons, pointer movement and scrolling. The receiving device replies with readiness and acknowledgment messages. This exchange operates the controller; it does not upload your profile library or imported originals to a developer service.",
                     "The connection uses UDP and has no app-level encryption or authentication. Session tokens keep connection sessions separate; they are not an account or device identifier. The network and receiving device can see the packets and network addresses needed for the connection. Disconnecting or switching to Practice stops the controller connection. You can also revoke Local Network access in iOS Settings.",
                     "A bridge, PC receiver and their hardware or software may have their own data-handling behavior. This policy describes the iPhone app."
@@ -166,7 +167,7 @@ struct AppHelpView: View {
             SupportStep(number: 1, title: "Use the matching Pico", detail: "Use a Raspberry Pi Pico W or Pico WH with the RP2040 chip and a micro-USB data cable. The ordinary Pico has no Wi-Fi. Pico 2 W needs different firmware; do not flash the RP2040 image onto it.")
             SupportStep(number: 2, title: "Install the bridge firmware", detail: "Follow the Pico Wi-Fi bridge guide on GitHub to enter your 2.4 GHz Wi-Fi settings and install firmware. Changing a setting in this app does not program the board.")
             SupportStep(number: 3, title: "Connect the Adaptive Controller", detail: "Update it in Xbox Accessories. Connect the phone Pico to its left side USB port. Use the compatible rear DC power supply specified by the guide so the side USB port can power the bridge.")
-            SupportStep(number: 4, title: "Connect the phone", detail: "Keep the iPhone and Pico on the same trusted network. In Bridge settings choose SCX2, enter the Pico’s IPv4 address and port (normally 42736), then Save and connect. Allow Local Network access.")
+            SupportStep(number: 4, title: "Connect the phone", detail: "On the same trusted Wi-Fi, choose SCX2 and port 42736 in Bridge settings. For Bonjour firmware, turn on Find my Pico automatically and enter the phone Pico’s Wi-Fi MAC address under Phone Pico Wi-Fi ID. For a manual connection, leave it off and enter the phone Pico’s IPv4 address. Tap Save and connect and allow Local Network access.")
             SupportStep(number: 5, title: "Choose trigger output", detail: "For USB full presses, use matching USB-button firmware, choose USB buttons (full press), and map X1 to LT and X2 to RT in the active Xbox Accessories profile. Test both press and release. Partial pressure needs a different supported hardware route.")
         }
         Section("Permobil / Omni2 chair joystick") {

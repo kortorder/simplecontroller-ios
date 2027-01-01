@@ -69,12 +69,24 @@ struct AndroidEditedPatcher {
     }
     mutating func prepare() throws -> AndroidEditedExportPreview {
         try profile.validate()
+        if profile.controls.contains(where: { $0.buttonAim.hasStickInputTransform }) {
+            block("Android edited export cannot represent steering input mapping or horizontal reversal. Use a native backup to preserve these settings, or export the unchanged Android original.")
+            return result(data: nil, unchanged: false)
+        }
+        if profile.controls.contains(where: \.holdToLatchAimEnabled) {
+            block("Android edited export cannot represent Hold to keep aiming. Use a native backup to preserve this setting, or export the unchanged Android original.")
+            return result(data: nil, unchanged: false)
+        }
         if profile.controls.contains(where: { $0.stickPlusEdgeRearmHysteresis != nil || $0.authoredPayloads.contains { (try? ControllerPayloadProgram.parse($0).autoCenterCommand) != nil } }) {
             block("Android edited export cannot yet represent live auto-center actions or deliberate Stick+ edge reactivation. Use a native backup to preserve these settings, or export the unchanged Android original.")
             return result(data: nil, unchanged: false)
         }
-        if profile.controls.contains(where: { $0.doubleTapRepeatEnabled || $0.centerLeftStickBeforePress }) {
-            block("Android edited export cannot represent double-tap repeat or centering before a press. Export a native backup to preserve those options, or export the unchanged Android original.")
+        if profile.controls.contains(where: { $0.tapToHoldEnabled }) {
+            block("Per-button Tap to toggle needs a native backup. Android edited export cannot preserve it. You can still export the original Android file.")
+            return result(data: nil, unchanged: false)
+        }
+        if profile.controls.contains(where: { $0.usesTapRepeat || $0.centerLeftStickBeforePress }) {
+            block("Android edited export cannot represent double-tap repeat, triple-tap repeat or centering before a press. Export a native backup to preserve those options, or export the unchanged Android original.")
             return result(data: nil, unchanged: false)
         }
         try source.validate(pageIDs: Set(profile.pages.map(\.id)), controlIDs: Set(profile.controls.map(\.id)))

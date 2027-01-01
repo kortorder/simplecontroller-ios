@@ -39,6 +39,7 @@ final class ProfileCheckClock { var time: TimeInterval = 10 }
 
 @main
 struct ProfileClientChecks {
+    // Legacy fixtures deliberately stay on wire format24; format25 is required only for held Aim.
     @MainActor
     static func main() async throws {
         var checks = 0
@@ -883,7 +884,7 @@ struct ProfileClientChecks {
                 "Version-one migration assigns safe defaults for payload and repetition fields")
         let upgradedExport = upgraded.exportProfiles()!
         let upgradedExportObject = try JSONSerialization.jsonObject(with: upgradedExport) as! [String: Any]
-        require(upgradedExportObject["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(upgradedExportObject["version"] as? Int == 24 &&
                 upgradeDefaults.data(forKey: ProfileControllerViewModel.libraryKey) == versionOneBytes,
                 "Export uses the current schema while load/export leave original stored v1 bytes unchanged")
         upgraded.beginLayoutEditing()
@@ -892,7 +893,7 @@ struct ProfileClientChecks {
         upgraded.saveControl(upgradedControl)
         upgraded.saveLayoutEditing()
         let writtenUpgrade = try JSONSerialization.jsonObject(with: upgradeDefaults.data(forKey: ProfileControllerViewModel.libraryKey)!) as! [String: Any]
-        require(writtenUpgrade["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(writtenUpgrade["version"] as? Int == 24 &&
                 upgradeDefaults.data(forKey: "controller.profiles.before-format-1") == versionOneBytes,
                 "The first explicit format upgrade retains an exact v1 recovery document")
         _ = upgraded.renameProfile(upgraded.profile.id, name: "Later change")
@@ -1185,7 +1186,7 @@ struct ProfileClientChecks {
                 } }, "Format 2 migration preserves payload/repeat settings and supplies empty directional defaults")
         let v2Export = v2Loaded.exportProfiles()!
         let v2ExportObject = try JSONSerialization.jsonObject(with: v2Export) as! [String: Any]
-        require(v2ExportObject["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(v2ExportObject["version"] as? Int == 24 &&
                 v2Defaults.data(forKey: ProfileControllerViewModel.libraryKey) == versionTwoBytes &&
                 v2Defaults.data(forKey: "controller.profiles.before-format-2") == nil,
                 "Loading and exporting upgraded format 2 data never rewrites its stored original")
@@ -1193,7 +1194,7 @@ struct ProfileClientChecks {
         var v2Changed = v2Loaded.profile.controls[0]; v2Changed.name = "Explicit format upgrade"
         v2Loaded.saveControl(v2Changed); v2Loaded.saveLayoutEditing()
         let v2Written = try JSONSerialization.jsonObject(with: v2Defaults.data(forKey: ProfileControllerViewModel.libraryKey)!) as! [String: Any]
-        require(v2Written["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(v2Written["version"] as? Int == 24 &&
                 v2Defaults.data(forKey: "controller.profiles.before-format-2") == versionTwoBytes,
                 "First explicit current-format save preserves exact format 2 recovery bytes")
         _ = v2Loaded.renameProfile(v2Loaded.profile.id, name: "Later format rename")
@@ -1538,7 +1539,7 @@ struct ProfileClientChecks {
         _ = v3Loaded.addControl(kind: .touchpad)
         v3Loaded.saveLayoutEditing()
         let v3SavedObject = try JSONSerialization.jsonObject(with: v3Defaults.data(forKey: ProfileControllerViewModel.libraryKey)!) as! [String: Any]
-        require(v3SavedObject["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(v3SavedObject["version"] as? Int == 24 &&
                 v3Defaults.data(forKey: "controller.profiles.before-format-3") == versionThreeBytes,
                 "First explicit format 4 save preserves exact format 3 recovery bytes")
         _ = v3Loaded.renameProfile(v3Loaded.profile.id, name: "Later touchpad save")
@@ -1555,7 +1556,7 @@ struct ProfileClientChecks {
                 "Touchpad dimensions/behavior persist across restart while active lock state does not")
         let padImporter = makeModel(freshDefaults())
         let originalImportSelection = padImporter.profile.id
-        require(padBackupObject["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(padBackupObject["version"] as? Int == 24 &&
                 padImporter.importProfiles(padBackup) && padImporter.profile.id == originalImportSelection,
                 "Format 4 native backup imports atomically while preserving the existing active profile")
         let importedPad = padImporter.library.profiles.last!.controls.first { $0.kind == .touchpad }!
@@ -1606,7 +1607,7 @@ struct ProfileClientChecks {
                 "Format 4 migration keeps IDs, touchpad settings and both placements while preserving button-slide behavior")
         let v4Export = v4Loaded.exportProfiles()!
         let v4ExportObject = try JSONSerialization.jsonObject(with: v4Export) as! [String: Any]
-        require(v4ExportObject["version"] as? Int == ControllerProfileLibrary.currentVersion &&
+        require(v4ExportObject["version"] as? Int == 24 &&
                 v4Defaults.data(forKey: ProfileControllerViewModel.libraryKey) == versionFourBytes &&
                 v4Defaults.data(forKey: "controller.profiles.before-format-4") == nil,
                 "Reading/exporting an old format 4 document produces format 5 without replacing original stored bytes")
@@ -1641,7 +1642,7 @@ struct ProfileClientChecks {
                 savedSwipe.profile.control(for: swipeButtonID)?.swipeActivationEnabled == false && savedSwipe.state.isNeutral,
                 "Save layout persists Swipe mode and per-instance eligibility together with all other edits")
         require(v4Defaults.data(forKey: "controller.profiles.before-format-4") == versionFourBytes &&
-                savedSwipeObject["version"] as? Int == ControllerProfileLibrary.currentVersion,
+                savedSwipeObject["version"] as? Int == 24,
                 "First explicit Swipe save preserves exact format 4 bytes before writing format 5")
         let savedSwipeBackup = savedSwipe.exportProfiles()!
         let swipeImporter = makeModel(freshDefaults())

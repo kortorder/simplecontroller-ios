@@ -1,12 +1,12 @@
 # Simple Controller Privacy Policy
 
-Updated November 21, 2026. Published by the Simple Controller project.
+Updated December 31, 2026. Published by the Simple Controller project.
 
 Simple Controller lets you create and use touch controller profiles on your iPhone. Practice works on your device. Connection mode sends inputs to the console bridge or Windows or Mac receiver address you configure. No account is required.
 
 ## Data stored and used on your device
 
-The app saves your profiles, control layouts, reusable settings, calibration summaries, display preferences, quick-start guide progress, bridge address and port, protocol settings, and recovery copies in its local app storage. It also saves a short-lived connection-resume record so it can decide whether to resume a connection after a brief interruption. These records support the app’s features; they are not sent to a developer-operated service.
+The app saves your profiles, control layouts, reusable settings, calibration summaries, display preferences, quick-start guide progress, bridge address and port, protocol settings, and recovery copies in its local app storage. The app also stores your per-profile aim boost and connection preferences on this iPhone. It can reconnect to a saved destination when you reopen the app. It clears previous button presses and held actions before resuming. The developer does not receive these settings.
 
 Touch positions, timing, contact-size measurements, and force measurements where your device supports them are processed to operate controls and calibrate touch behavior. Raw calibration samples remain in the calibration view’s memory and are discarded when it closes. Calibration summaries you choose to apply or save become part of your saved settings and profiles. The app does not use these measurements to identify you.
 
@@ -22,9 +22,11 @@ If you select iCloud Drive, another file provider, or a sharing destination, tha
 
 ## Controller connections
 
-When you connect a console bridge or Windows or Mac receiver, the app sends controller state, connection/session tokens, sequence numbers, and protocol messages to the configured IPv4 address and port, normally a device on your local network. Controller state includes supported buttons, sticks, directional-pad input, and trigger values. Windows and Mac modes also send assigned keyboard keys, mouse buttons, pointer movement and scrolling. The receiving device replies with readiness and acknowledgment messages. This exchange operates the controller; it does not upload your profile library or imported originals to a developer service.
+When automatic Pico discovery is enabled, the app looks up the paired bridge’s service name on local Wi-Fi using Bonjour. This name includes the Pico’s Wi-Fi hardware identifier. The app stores the identifier and last confirmed address locally. Other devices on the network may see the lookup. Use a trusted network.
 
-The connection uses UDP and has no app-level encryption or authentication. Session tokens keep connection sessions separate; they are not an account or device identifier. The network and receiving device can see the packets and network addresses needed for the connection. Disconnecting or switching to Practice stops the controller connection. You can also revoke Local Network access in iOS Settings.
+When you connect a console bridge or Windows or Mac receiver, the app sends controller state, connection/session tokens, sequence numbers, and protocol messages to the saved or locally discovered IPv4 address and port, normally a device on your local network. Controller state includes supported buttons, sticks, directional-pad input, and trigger values. Windows and Mac modes also send assigned keyboard keys, mouse buttons, pointer movement and scrolling. The receiving device replies with readiness and acknowledgment messages. This exchange operates the controller. Your profile library and imported originals stay on your device during play.
+
+The connection uses UDP and has no app-level encryption or authentication. Temporary session tokens keep connections separate. They carry no account information. The network and receiving device can see the packets and network addresses needed for the connection. Disconnect ends the current connection for this visit. To stay offline across launches, select Practice. You can also revoke Local Network access in iOS Settings.
 
 A bridge, PC receiver and their hardware or software may have their own data-handling behavior. This policy describes the iPhone app.
 
@@ -36,13 +38,13 @@ This version has no developer-operated data-collection endpoint, advertising SDK
 
 Help and privacy links open external websites in your browser only when you choose them. Those sites receive the browser and network information needed to serve their pages and handle it under their own privacy policies.
 
-If you choose to submit a GitHub issue, the information you post is public and can be read by the project’s maintainers and other visitors. Do not post private files, personal information, or network addresses. The app does not automatically attach profiles, diagnostics, or other app data. Information you submit is retained by GitHub under its policies and account controls; removing app data does not remove a public issue or copies others may have made.
+If you choose to submit a GitHub issue, the information you post is public and can be read by the project’s maintainers and other visitors. Do not post private files, personal information, or network addresses. The app does not automatically attach profiles, diagnostics, or other app data. Information you submit is retained by GitHub under its policies and account controls. Removing app data does not remove a public issue or copies others may have made.
 
 ## Retention and deletion
 
 Profiles and settings remain in the app’s local storage until changed or the app’s stored data is removed. Deleting a profile removes it from the active profile list but deliberately keeps a local recovery copy. Resetting or restoring profiles may also preserve recovery copies. Preserved Android originals are stored separately and are not erased by deleting their converted profiles. The current version does not provide an in-app command to erase every recovery copy and original.
 
-Deleting the app through iOS removes its app-managed local data. Offloading the app preserves its documents and data. Exported files, copies you shared, and device backups are separate copies and must be managed where you saved or shared them. Your iCloud or computer device backups may include app data according to your device settings; Simple Controller does not provide its own cloud-sync or backup service. Restoring a backup can restore previously saved app data.
+Deleting the app through iOS removes its app-managed local data. Offloading the app preserves its documents and data. Exported files, copies you shared, and device backups are separate copies and must be managed where you saved or shared them. Your iCloud or computer device backups may include app data according to your device settings. Simple Controller does not provide its own cloud-sync or backup service. Restoring a backup can restore previously saved app data.
 
 ## Questions and policy changes
 

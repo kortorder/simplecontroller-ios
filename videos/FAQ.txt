@@ -1,340 +1,396 @@
-SIMPLE CONTROLLER — CONNECTION AND BEGINNER FAQ
-Updated November 21, 2026
+SIMPLE CONTROLLER | BEGINNER AND CONNECTION FAQ
+December 31, 2026
+iPhone source 1.0.18 (57) and Android community preview 0.24.1-preview10 (32)
 
-START HERE
+GET STARTED
 
-What is Simple Controller?
-It turns your phone into a controller you can arrange around your reach. One
-finger can move a stick, hold a button, aim and fire together, or steer while
-accelerating. Try the controls in Practice before connecting a game.
+What can I do with one finger?
+Try moving a stick to run and jump, aiming while firing, or accelerating while
+steering. Start in Practice. You can change layouts and test controls on your
+phone before connecting anything.
 
-Where is help in the app?
-Open Bridge menu or All controls, then Support. The Learn, PC and Console tabs
-provide the picture guide and connection instructions. The first installation
-shows the picture guide automatically. You can skip it and replay it in Support.
-Updating an existing installation does not replace your saved profiles.
+Where do I find a controller?
+Open Profiles → Game starters. Choose Shooter, Racing, Sports or Open World
+to make an editable copy. Each starter has a Menus page. Games use different
+button assignments, so check the game's own controller settings. Open Support
+from Bridge or All controls to replay the picture guide and see the PC and
+Console tabs.
 
-What do I need for each connection?
-- Practice: only the phone. It sends no game inputs.
-- Windows PC: the phone, your existing PC and home network, plus the free
-  receiver software and its virtual-controller driver. No Pico, adaptive
-  controller or console adapter is needed for this PC route.
-- Mac: the phone, your Mac and home network, plus the free Mac receiver and
-  Python. It sends keyboard and mouse input; it maps existing gamepad layouts
-  to those inputs. No Pico or controller driver is needed.
-- Xbox: a programmed Raspberry Pi Pico W, an Xbox Adaptive Controller and the
-  cables/power supply described below. The phone connects to the Pico over Wi-Fi.
-- Permobil joystick: a second Pico W running the separate Omni2 firmware.
-- PlayStation: an additional compatible console-adapter route is required.
-  The Xbox Pico firmware does not connect directly to a PS5 or to Sony's Access
-  controller. See the PlayStation section before buying hardware.
+Which connection do I need?
+• Practice runs entirely on the phone.
+• Windows uses the free receiver software, Python and a virtual controller driver.
+• Mac uses the same free receiver and Python to send keyboard and mouse input.
+• Xbox uses a programmed Raspberry Pi Pico W and an Xbox Adaptive Controller.
+• An optional Permobil Omni2 joystick needs a separate second Pico W.
+• PlayStation needs an adapter route. No complete PlayStation setup has been
+  verified by this project. Read that section before buying hardware.
 
-Official project links
-iPhone app and source:
-https://github.com/kortorder/simplecontroller-ios
-iPhone App Store listing:
+Where do I get the software?
+
+iPhone, US App Store listing. Check the version currently offered by Apple.
 https://apps.apple.com/us/app/simple-controller/id6834564165
-Android app and source:
+
+iPhone source and latest instructions
+https://github.com/kortorder/simplecontroller-ios
+
+Android installation instructions
 https://github.com/kortorder/simplecontroller-android
-Phone-to-console Pico W bridge:
+
+Signed Android APK for Android 7 or newer
+https://github.com/kortorder/simplecontroller-android/releases/download/v0.24.1-preview10/SimpleController-Android-0.24.1-preview10.apk
+
+Free receiver for Windows and Mac
+https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/PC-Receiver.zip
+
+Phone Pico W firmware and setup
 https://github.com/kortorder/simplecontroller-pico-wifi-bridge
-Permobil Omni2 joystick bridge:
+
+Permobil Omni2 joystick firmware and setup
 https://github.com/kortorder/omni2-pico-xbox-joystick
 
-WINDOWS PC — NO ADDITIONAL BRIDGE HARDWARE
+Beginner video, 3 minutes 30 seconds
+https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-Beginner-Guide.mp4
 
-Does "no additional hardware" mean no setup?
-No. Install the free receiver on the PC once and start it whenever you play.
-The virtual-controller driver makes the phone's gamepad inputs appear to games
-as a controller. Keyboard and mouse actions also require the receiver.
-The phone alone cannot send inputs to a PC that has no receiver running.
+30-second overview
+https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-App-Store-Preview.mp4
 
-How do I connect?
-1. Open your app's GitHub Releases page and download PC-Receiver.zip. Extract
-   the whole folder on the Windows PC. Follow its README, install the listed
-   free driver, then run Setup-Windows-Receiver.bat once. Start it with
-   Start-Windows-Receiver.bat whenever you play;
-   review any driver installation prompts yourself. Use this new receiver for
-   the iPhone PC connection, rather than an arbitrary older receiver copy.
-2. Connect the PC and phone to the same trusted home network. The PC may use
-   Ethernet if it is on that same local network. Avoid an isolated guest network.
-3. Start the receiver and leave its window open. Read the local IPv4 address
-   and port it displays. The packaged receiver uses UDP port 42734.
-4. On iPhone, open Bridge menu -> Bridge settings and choose Windows PC.
-   On Android, choose the Windows / Mac receiver output mode in connection settings.
-5. Type the receiver's IPv4 address and port into the app. Use the PC's address,
-   not the phone's address, the router's address or a web address. Do not enter
-   127.0.0.1: that means the phone itself when typed on the phone.
-6. Save and connect. Allow iPhone Local Network access if prompted. If Windows
-   asks about the receiver's firewall access, permit it on your private home
-   network. Do not forward the port on your router or expose it to the Internet.
-7. Open Windows' game-controller test panel (search for "Set up USB game
-   controllers"). Test one button, both sticks and the triggers. Release each
-   control, then press Stop / Release all. Confirm everything returns to rest.
-8. Start the game and select its controller input if necessary. Map actions to
-   the game's own controls. Keep the receiver open while playing.
+WHICH ADDRESS DO I ENTER?
 
-Is the PC software free?
-Yes. The receiver uses free Python packages and the free ViGEmBus virtual Xbox
-controller driver. ViGEmBus is archived and no longer maintained. Use the
-official final 1.22.0 release linked in the receiver README; future Windows
-compatibility is not guaranteed. Setup skips the older driver installer bundled
-with vgamepad. You review and install the driver yourself.
+• Computer. Start the receiver on your gaming computer. Type the IPv4 address
+  and port shown in its window. The default port is 42734.
+• Xbox. Use the PHONE Pico on port 42736. On iPhone, a compatible Pico can
+  also be found by its Wi-Fi ID. Follow the discovery steps below.
+• Two Picos. The app still connects only to the phone Pico. The chair Pico's
+  port 42737 is for the separate link between boards.
 
-Where can I download the receiver and videos?
-https://github.com/kortorder/simplecontroller-ios/releases
-https://github.com/kortorder/simplecontroller-android/releases
-Both app releases include the same PC receiver package. The receiver README
-contains the exact supported Python/dependency setup and troubleshooting steps.
+Use the same trusted home network. A computer can use Ethernet. Guest networks,
+VPNs or blocked local traffic can keep devices from reaching one another. Keep
+the ports private. No router port forwarding is needed. Allow Local Network
+access on iPhone. Avoid entering your phone's own address, the Xbox address,
+the router address or 127.0.0.1.
 
-Why is my PC not connecting?
-Check that the receiver is running, the IP and port match its window, both
-devices share a reachable LAN, and the Windows private-network firewall allows
-the receiver. A VPN, guest isolation, changed DHCP address or a second receiver
-using the port can prevent connection. The iPhone Windows PC mode is different
-from Pico SCX2 mode; choosing the wrong mode will not work.
+WINDOWS AND MAC
 
-MAC — KEYBOARD AND MOUSE PLAY, WITHOUT A PICO
+Do I need to buy hardware?
+No. Install the free receiver on the gaming computer and keep it running during
+play. The phone alone cannot provide input to an unprepared computer. Download
+PC-Receiver.zip using the link above and extract the entire folder. Read the
+included README.md. Both apps work with this package.
 
-Can I play Mac games using my existing layouts?
-Yes, when the game accepts keyboard and mouse input. The Mac receiver translates
-your existing controls: left stick to WASD, right stick to mouse movement, LT to
-right-click and RT to left-click. The D-pad becomes arrow keys. Buttons use the
-receiver's editable mapping. Touchpads, keyboard/mouse payloads, holds, repeated
-presses and macros also work through this route. Your phone profiles are not
-converted or overwritten.
+Full receiver guide and driver links
+https://github.com/kortorder/simplecontroller-ios/blob/main/receiver/README.md
 
-This is not a virtual Xbox controller on Mac. Stick movement becomes digital
-keys; trigger percentages become pressed/released mouse buttons. A game that
-requires a real gamepad, analog steering or partial trigger pressure is not
-supported by this software-only Mac route. The game's keyboard bindings must
-match the receiver's mapping. Windows retains its separate virtual Xbox route.
+How do I use Windows?
+1. Use a 64-bit Intel or AMD Windows computer with 64-bit Python 3.10 or later.
+   Windows ARM and Linux are unsupported by this package.
+2. Follow the receiver guide to install the free ViGEmBus 1.22.0 driver. The
+   driver is archived and no longer maintained. Review the installer prompts.
+   Setup skips the older driver bundled with the Python gamepad package.
+3. Run Setup-Windows-Receiver.bat once. Then open Start-Windows-Receiver.bat
+   each time you play. Keep the window open. If prompted by the firewall,
+   allow the receiver on your trusted private network only.
+4. On iPhone open Bridge → Bridge settings → Windows PC • free receiver.
+   On Android open Bridge menu → Connection settings → Windows / Mac receiver.
+   Enter the computer address and port, then connect.
+5. In Windows search for "Set up USB game controllers". Open the virtual
+   controller's Properties. Test a button, both sticks and both triggers.
+   Press Stop or Release all on the phone and check that the controls release.
+   Select controller input in your game if necessary.
 
-What do I install on the Mac?
-1. Download the updated PC-Receiver.zip from either app's Releases page. Extract
-   the complete folder and keep its files together. Open its README.md.
-2. Install Python 3.10 or later using the free macOS installer from python.org
-   if you do not already have it. Use the official universal2 installer for
-   Apple silicon or Intel. No Windows driver, Pico or paid receiver is needed.
-3. Open Start-Mac-Receiver.command. Read its permission instructions. macOS
-   requires Accessibility permission for the Terminal/Python process that
-   sends keys and mouse events. Enable only the named process you launched in
-   System Settings -> Privacy & Security -> Accessibility, then restart it.
-   The receiver checks permission and will not pretend inputs are working when
-   permission is missing. Review macOS's first-open prompt if one appears.
-4. Connect the phone and Mac to the same trusted home network. The Mac may use
-   Ethernet. Read the Mac IPv4 address displayed by the receiver and port 42734.
-5. On iPhone choose Bridge menu -> Bridge settings -> Mac • keyboard and mouse.
-   On Android choose Windows / Mac receiver. Enter the Mac address and 42734,
-   save and connect. Allow the phone's local network access when prompted.
-6. Leave the receiver open. Test a simple key in an empty text document and
-   pointer movement before opening a game. Check Stop / Release all. Match the
-   receiver's mappings to your game's keyboard settings before playing.
-7. Stop the receiver when finished; it releases the keys and mouse buttons it
-   owns. Wi-Fi loss also expires phone input. Keep this service on your trusted
-   home network; do not forward its port to the Internet.
+How do I use a Mac?
+1. Use macOS 13 or later on Apple silicon or Intel with Python 3.10 or later.
+   If needed, install the universal2 package from python.org.
+2. Open Start-Mac-Receiver.command in the extracted folder. Follow its
+   Accessibility instructions. In System Settings → Privacy & Security →
+   Accessibility, enable only the launcher you are using, such as Terminal or
+   Python. Restart the receiver. Leave it open while playing.
+3. Choose Bridge → Bridge settings → Mac • keyboard and mouse on iPhone.
+   On Android select Windows / Mac receiver and Player 1. Enter the computer's
+   IPv4 address and port. Tap Save and connect on iPhone or Connect on Android.
+4. Test a letter in an empty text document, pointer movement and Stop. Check
+   the game's keyboard and mouse bindings before playing.
+5. To change the mappings, stop the receiver, open Configure-Mac-Receiver.command,
+   make changes and save. Reopen Start-Mac-Receiver.command. Python from
+   python.org includes Tk for the optional mapping editor.
 
-Can I change the Mac mappings?
-Yes. Stop the receiver, open Configure-Mac-Receiver.command, choose the desired
-keys/clicks in the visual editor, and save. Reopen Start-Mac-Receiver.command.
-The editor also offers camera speed, deadzone and vertical inversion. Python
-from python.org includes the Tk component needed for this optional editor.
-Changing receiver mapping does not edit your phone layout or Xbox setup. Both
-phone apps use the same receiver package. Use one phone and Player 1 on Mac;
-two player inputs would share the same keyboard and mouse, not separate gamepads.
-It does not combine the independent chair Pico with the phone as a Mac gamepad.
+Which Mac inputs work?
+By default the left stick sends WASD, the right stick moves the mouse, LT
+right-clicks and RT left-clicks. The D-pad sends arrow keys. Other buttons map
+to configurable keys. Touchpads, holds, repeats, macros and Camera Follow also
+work through the receiver. The Mac route produces keyboard and mouse input,
+so games that require an analog controller or reject generated keys may not
+work. Even partial trigger values become full clicks. The Mac does not combine
+the separate chair Pico and phone into a single gamepad.
 
-Which computers are supported?
-Mac: macOS 13 or later, Apple silicon or Intel, Python 3.10 or later, keyboard
-and mouse output only. Test each game's input support; some games reject
-synthetic keyboard/mouse events. This release does not claim tested gameplay.
-Windows: Intel/AMD 64-bit Windows (Windows 11 recommended), not Windows ARM;
-64-bit Python 3.10 or later and the documented virtual-controller driver.
-Physical Windows driver/game acceptance remains a separate check. Linux is
-not supported by this receiver package.
+What if my computer does not respond?
+Check that the receiver is open, the displayed IP and port match your phone,
+and the phone has the computer receiver selected. On Windows check the private
+network firewall permission. On Mac check Accessibility and restart the receiver.
+Restarting the router or switching networks can change the computer's address.
+Use the new address shown in the receiver window.
 
-XBOX — PICO AND ADAPTIVE CONTROLLER
+XBOX ADAPTIVE CONTROLLER AND PHONE PICO
 
 Exactly which Pico should I get?
-Use a Raspberry Pi Pico W or Pico WH based on the RP2040 chip. "WH" means the
-header pins are already soldered on. Those pins are not needed for the USB-only
-setup. A case is optional. Use a micro-USB DATA cable; a charge-only cable cannot
-install firmware or carry controller data.
+Choose a Raspberry Pi Pico W or Pico WH based on the RP2040 chip. The WH has
+soldered header pins. USB-only control needs no soldering. A plain Pico lacks
+Wi-Fi. A Pico 2 W uses a different processor. These firmware instructions target
+pico_w on RP2040. One board is enough for phone play. Use a micro-USB DATA
+cable. A charge-only cable cannot install firmware or carry controller data.
 
-This project's supplied build instructions target pico_w / RP2040. A plain
-Pico has no Wi-Fi. A Pico 2 W uses a different processor and is not a drop-in
-replacement for these firmware files. One Pico is enough for phone controls;
-use a separate second Pico for the Omni2 joystick.
+Does a new Pico work out of the box?
+No. The bridge project supplies source and a local setup guide. The initial
+build may need a helper with a computer. Your own firmware file, called a UF2,
+can contain your Wi-Fi password and device information. Keep it and your
+configuration files private.
 
-Will a new Pico work as soon as I plug it in?
-No. It needs the correct firmware and your own network configuration first.
-The bridge repository provides source and a local provisioning/build guide,
-not a universal preconfigured UF2. A helper may be needed for that initial
-build. A personally configured UF2 contains Wi-Fi details: never publish it
-or share it as a community download.
-
-How do I set up Xbox?
-1. Connect the Xbox Adaptive Controller to the Xbox with its USB cable. In Xbox
-   Accessories, update the controller firmware before setting up the Picos.
-2. Use the compatible XAC external DC supply specified by Microsoft for the
-   side-port power required by this build. The Pico firmware requests 500 mA;
-   the controller's USB-C cable alone does not provide the same side-port
-   allowance. Use the correct regulated 5V supply and correct connector/polarity.
-   A plug fitting the socket does not establish electrical compatibility.
-3. Follow the phone bridge repository's build guide to privately configure a
-   Pico W for your 2.4GHz WPA2 home Wi-Fi and the intended LEFT XAC USB port.
-   For ordinary full-press LT/RT, choose the USB trigger-button firmware.
-4. Disconnect that Pico from the XAC. Hold BOOTSEL while connecting it to a
-   computer, then release. When RPI-RP2 appears, copy the correctly built pico_w
-   UF2 onto it. The board restarts. BOOTSEL is only for installation; reconnect
-   normally during everyday use.
-5. Find the Pico's IPv4 address using the bridge guide's discovery helper or
-   your router's device list. A reserved DHCP address makes future use simpler.
-6. Plug the phone Pico into the XAC's LEFT USB port. In the phone app choose
-   Pico / Xbox bridge (SCX2), enter that Pico's IPv4 address and port 42736,
-   and choose USB buttons / full press for LT and RT. Allow local-network access.
-7. In Xbox Accessories -> Adaptive Controller -> Configure, use an editable
-   profile. Assign X1's primary action to Left Trigger and X2's to Right Trigger.
-   Save it to a profile slot and select that slot on the XAC. These spare inputs
-   are needed for this USB trigger method; keep other mappings unchanged.
-8. Connect the app, wait until it is ready, then use Xbox Accessories' test
-   screen. Check A, movement, both triggers and release. Test a held action,
-   press Stop / Release all, and confirm the Xbox sees neutral input.
-9. Try a game only after those checks. Confirm its button assignments. Switching
-   app pages releases old actions and preserves the bridge connection request.
-
-Full bridge setup and build instructions:
+Phone bridge setup and firmware choices
 https://github.com/kortorder/simplecontroller-pico-wifi-bridge
 
-Are trigger percentages adjustable through the ordinary XAC USB setup?
-No. USB buttons mode turns every positive LT/RT value into a full press. A saved
-50% value still appears in Practice, but the Xbox receives full press/release.
-True partial pressure requires the separate analog circuit, or the experimental
-Pico XInput / Cronus Zen route. The analog circuit needs additional construction;
-it is not a plug-and-play cable. Do not connect raw Pico GPIO to XAC trigger jacks.
-The existing XAC USB route remains available when exploring other connections.
+How do I set up the Xbox?
+1. Connect the Xbox Adaptive Controller (XAC) to the console with its USB cable.
+   Update the XAC firmware in Xbox Accessories.
+2. Check the power requirements in the phone bridge guide. These Pico builds
+   request 500 mA from a side USB port. Use the appropriate XAC rear DC supply
+   for that power budget. Check compatibility, including connector and polarity,
+   before connecting a supply. A plug that fits can still be unsuitable.
+3. Prepare the phone Pico for the LEFT side USB port and your 2.4 GHz WPA2
+   home Wi-Fi. Use the XAC USB build for ordinary buttons and full triggers.
+   If you want iPhone address discovery, include --app-discovery when building
+   phone firmware 0.25.1. A helper can also prepare the optional chair link.
+4. With the Pico disconnected from the XAC, hold BOOTSEL while plugging it
+   into the computer. Release when RPI-RP2 appears. Copy the correct private
+   pico_w UF2 to that drive. After restart, follow the board guide to check
+   input and release on the computer. Connect normally for everyday use.
+5. Plug the phone Pico into the XAC's LEFT USB port. In the app select SCX2
+   and port 42736. Use automatic discovery on a compatible iPhone setup or
+   enter the phone Pico's IPv4 address. The next section explains both.
+6. In LT and RT output, choose USB buttons (full press). In Xbox Accessories →
+   Adaptive Controller → Configure, choose an editable profile. Map X1 to
+   Left Trigger and X2 to Right Trigger. Save to a slot and select that slot
+   on the XAC. Existing physical inputs on X1/X2 use those mappings too.
+7. Connect the app. With both sticks centered, wait until the controls are
+   ready. In Xbox Accessories test A, a stick, LT, RT, both together and
+   Release all. Verify that each phone action releases before trying a game.
 
-PERMOBIL OMNI2 — SECOND PICO
+Can I vary the pressure of LT and RT?
+USB buttons sends every positive value as a full press and zero as release.
+Practice preserves the requested percentages. Proportional pressure through
+an XAC needs the separate analog circuit and matching firmware. Do not wire
+raw Pico GPIO to the XAC trigger jacks. The separate Cronus Zen XInput build
+is experimental and needs physical testing. The Xbox logo and Share buttons,
+keyboard and mouse are unavailable through ordinary XAC USB firmware.
 
-How does the chair joystick connect?
-The Omni2's Bluetooth Mouse 2 mode connects directly to the second Pico W. The
-second Pico presents a USB joystick to the XAC's RIGHT USB port. The phone Pico
-stays in LEFT. This does not connect to wheelchair wiring or change drive settings.
+WHY DID THE PICO STOP CONNECTING?
 
-1. Follow the Omni2 bridge repository's build and initial installation guide.
-   Use a separate Pico and its matching firmware, not the phone's UF2.
-2. With the chair stationary, select Bluetooth -> Mouse 2 on the Omni2. Follow
-   the documented pairing gesture. The Pico's light becomes steady after pairing.
-3. First test gentle right, left, up and down movements on a computer, letting
-   the stick return to center each time. Then test the XAC's right-stick input.
-4. If quick nudges cause unwanted buttons, use the included Omni Nudge Editor
-   to set all four assignments Off and save. Pairing is preserved. Do not assume
-   a newly built board inherits another user's Off settings.
+Can my iPhone find the Pico after the router changes its address?
+Yes, with iPhone app 1.0.18 and phone Pico firmware 0.25.1 built with
+--app-discovery. The bridge announces itself using Bonjour on your local Wi-Fi.
 
-Can the phone and chair both operate the right stick?
-The XAC gives its right USB port priority, so two ordinary USB connections alone
-can suppress the phone's right stick. The optional shared-right-stick firmware
-for BOTH Picos relays the phone's right-stick input to the chair Pico over Wi-Fi.
-Nonzero phone input takes priority; centering it returns control to the current
-chair input. This option needs the chair Pico's network address and its own setup.
-It has real Mac USB and live-phone tests; complete combined Xbox acceptance is
-still a separate check. The ordinary Bluetooth-only chair firmware remains usable.
+1. Look in the router's device list for the PHONE Pico's Wi-Fi MAC address.
+   This is the board in the LEFT USB port. The address contains 12 hexadecimal
+   characters. You can also use the 12 characters after SCX2- in that board's
+   Bonjour service name. The bridge guide explains how to find it on a Mac.
+2. Open Bridge → Bridge settings. Choose SCX2, enter 42736 for the port and
+   turn on Find my Pico automatically.
+3. Enter the identifier in Phone Pico Wi-Fi ID. The app accepts 12 characters
+   together or six pairs separated by colons or hyphens, in either letter case.
+   You do not need an IPv4 address for this option.
+4. Tap Save and connect. Allow Local Network access. Keep the sticks centered
+   while it finds the board. If the board changes address, the app can look
+   up the same device again.
 
-Pairing, nudge settings and optional shared-stick instructions:
+Phone Pico setup and identifier help
+https://github.com/kortorder/simplecontroller-pico-wifi-bridge#connect-an-iphone
+
+What if I have Android, older firmware or no discovery response?
+Use a manual IPv4 address. On iPhone, turn off Find my Pico automatically if
+shown. Check the phone Pico in your router's device list or use the bridge
+project's discovery helper on the same network while the app is disconnected.
+Enter the current phone Pico address and port 42736. On Android choose Bridge
+menu → Connection settings → Pico W / Xbox bridge (SCX2) and tap Connect.
+On iPhone choose Save and connect. A router address reservation can keep that
+address stable. Android preview 10 does not have the iPhone's Bonjour lookup.
+
+What else should I check?
+Check power to the XAC and the Pico's data cable first. Verify that the phone
+and board are on the same local network. Make sure the network allows devices
+to contact each other and supports local multicast for Bonjour. If the app
+connects but only LT and RT fail, check your selected XAC profile slot, X1/X2
+mapping, trigger mode and firmware before changing any address.
+
+Do I need to reconnect every time I change a profile?
+No. Changing a page or profile, editing or pressing Stop clears the old inputs.
+Wait for neutral confirmation, then lift and touch again. Leaving the app
+releases the phone controls. Held actions never resume on their own.
+
+• iPhone can reconnect to the saved destination when reopened. Disconnect
+  pauses retries for this visit. Choose Practice to stay offline after relaunch.
+• Android preview 10 can reconnect to the Pico if you return in less than five
+  minutes. After five minutes, use Connect again. Disconnect and Practice
+  cancel automatic reconnection.
+
+PERMOBIL OMNI2 AND THE OPTIONAL SECOND PICO
+
+Where does my chair connect?
+The Omni2 uses Bluetooth Mouse 2 to talk to a second RP2040 Pico W or WH.
+The chair Pico sends a right stick to the XAC's RIGHT USB port. The phone
+Pico stays on the LEFT. Neither board connects to wheelchair wiring or changes
+drive settings. The ordinary chair firmware can work without a phone or Wi-Fi.
+
+1. Follow the separate chair firmware guide. Use the correct chair UF2.
+2. With the chair parked, select Bluetooth → Mouse 2 on the Omni2 and follow
+   the guide's pairing steps. Confirm you are in the mouse screen before
+   testing the joystick.
+3. Test gentle movements on a computer. Verify all four directions and a
+   return to center before testing with the XAC.
+4. To prevent unwanted nudge presses, open Omni Nudge Editor on a Mac,
+   set all four directions to Off and save to the chair Pico. Verify the
+   settings before moving the board back to the XAC.
+
+Chair pairing, firmware and nudge editor
 https://github.com/kortorder/omni2-pico-xbox-joystick
 
-PLAYSTATION — CHECK THE ADAPTER ROUTE FIRST
+Why does the chair move the camera but phone aim does nothing?
+An XAC with both side ports in use can ignore the left board's secondary stick.
+The optional shared right-stick setup sends the phone's camera movement from
+the left board to the right board over Wi-Fi. Both boards need relay firmware.
+Phone right-stick movement takes priority. Tap Center on the phone to return
+control to the chair. The two stick movements do not add together.
 
-Can I plug this Pico into a PS5 or Sony Access controller?
-Not with the XAC firmware. Sony states that the Access controller's USB port is
-for the console connection, charging and updates, and does not accept third-party
-USB accessories. Its external input ports are 3.5mm ports. The Xbox USB setup
-above is therefore not an Access-controller setup recipe.
+Can the Picos find each other if the chair board changes address?
+Yes. Use chair firmware 0.1.7 with relay and discovery enabled. Give the phone
+Pico firmware the CHAIR Pico's Wi-Fi MAC using --chair-mac. This identifier
+belongs to the right-hand board. Keep the chair's Bluetooth address out of the
+setup. The two Picos must be able to exchange local broadcasts.
 
-Is there a possible PlayStation adapter setup?
-The phone bridge source includes an experimental XInput output for Cronus Zen.
-Cronus publishes a PS5 route using Cronus Zen plus Zen LINK, initial Windows
-setup and compatible controller hardware. Its general PS4 USB instructions are
-different. That vendor guidance does not prove that this particular Pico,
-firmware and chair combination works on either console.
+This board-to-board discovery is independent of the iPhone's automatic lookup.
+It also works when Android uses a manual phone Pico address. If the app says
+Connected and buttons work but phone aim fails, check this second link. Center
+the phone stick, pause and try moving it again. When using an older fixed-address
+relay, check that the configured chair address is still current.
 
-For a PlayStation evaluation:
-1. Read the current adapter manufacturer's guide for your EXACT console and
-   firmware. Confirm support for this project's Pico XInput output and any
-   separate adaptive controller/chair input before buying additional hardware.
-2. Keep your working XAC firmware/configuration as a rollback. The Xbox HID
-   firmware and the experimental XInput firmware are different USB outputs.
-3. Follow the bridge's Cronus Zen document to build the XInput variant. In the
-   app choose its matching Cronus Zen adjustable-USB output, not XAC USB buttons.
-4. First use the adapter's input monitor to confirm both sticks, buttons,
-   trigger pressure and neutral release from the Pico.
-5. Follow the vendor's PS4 or PS5 console setup guide. For the current PS5 Zen
-   LINK route, the vendor specifies a Windows 10/11 PC for initial setup, a
-   2.4GHz-capable network, and the PS5 on that same network. Use its current
-   connection diagram and controller requirements rather than Xbox port mapping.
-6. Test the final console's inputs and Stop/release before playing. If the adapter
-   does not recognize the Pico, stop: there is no verified project-specific
-   PlayStation fallback or automatic compatibility conversion.
+Shared right-stick setup and troubleshooting
+https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/docs/CHAIR_RIGHT_STICK_RELAY.md
 
-This project has NOT completed a physical PlayStation acceptance test. It does
-not currently promise a ready-to-use PlayStation setup. Report the exact tested
-hardware/firmware combination if you help verify one; never post private Wi-Fi
-configuration or Bluetooth pairing data.
+PLAYSTATION
 
-Sony Access accessory guidance:
+Can I plug the Xbox Pico directly into PS5 or Sony Access?
+No. The XAC build targets an Xbox Adaptive Controller's side USB port. The
+Sony Access USB port cannot accept this board as a third-party accessory.
+Check the manufacturer's hardware guidance before buying equipment.
+
+Is there another way to test PlayStation?
+The experimental phone Pico XInput firmware can be evaluated with a compatible
+adapter. Cronus documents separate PS4 USB and PS5 Zen LINK setups. This
+project has no verified end-to-end PlayStation installation or automatic
+conversion. Compatibility can change with console and adapter firmware.
+
+1. Check the vendor's instructions for your exact console, controller and
+   adapter. Confirm support for Pico XInput and any separate chair or adaptive
+   controller you need. PS5 Zen LINK is an additional device.
+2. Keep your own working XAC firmware and configuration private for rollback.
+3. Follow the bridge project's Cronus Zen guide to build the XInput firmware
+   and select USB adjustable (Cronus Zen) in the app.
+4. Check sticks, buttons, pressure and release in the adapter's input viewer.
+   Only continue if it recognizes your Pico correctly.
+5. Follow the vendor's current console diagram and setup steps. Test each
+   input and Stop before playing. Report verified results without sharing
+   Wi-Fi details, private firmware or Bluetooth pairing records.
+
+Sony Access accessory guide
 https://www.playstation.com/en-us/support/hardware/access-expansion/
-Cronus PS5 Zen LINK setup:
+
+Cronus PS5 Zen LINK setup
 https://guide.cronus.support/zenlink-ps5-setup
-Cronus non-PS5 USB setup:
+
+Cronus USB setup for other consoles
 https://guide.cronus.support/usb-controller-setup
-Project's experimental Zen firmware guide:
+
+Experimental phone firmware
 https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/docs/CRONUS_ZEN.md
 
-CONTROLS, VIDEOS AND SAVED DATA
+ONE-FINGER CONTROLS
 
-How do I make one finger do more?
-- Hold Toggle keeps a button pressed after a sufficiently long touch; tap again
-  to release. Auto-Tap/repeat produces repeated presses instead of a steady hold.
-- Stick+ adds actions at chosen distances/directions, such as sprint and jump.
-- Button Aim can hold trigger actions while finger movement controls the right
-  stick. TouchAim's sensor mode uses contact readings, not guaranteed pressure;
-  use comfortable movement/ring alternatives if your phone cannot distinguish them.
-- Macro Mode finishes a timed sequence after one tap. Its default release is
-  200ms. D delays count from the initial activation; commas do not add waits.
-- Center stops retained stick movement. Stop / Release all clears phone actions,
-  including holds and macros. It does not stop independent physical switches or
-  the separate chair joystick.
+How do I press one button while using another?
+On iPhone tap Edit, hold the button you want to change, choose Tap to toggle,
+then Done and Save. Tap it once to hold it. Lift and use a second button.
+Tap the first one again to release. Stop clears all phone actions. It cannot
+release independent physical switches or control the chair joystick.
 
-Are the iPhone and Android versions identical?
-They share many controls, game starters, timing options and connection routes,
-but their native profile formats and some newer interface features differ.
-The iPhone release includes the latest compact movable menus and live auto-center
-toggle. This Android release retains its existing controller interface and adds
-the picture tutorial and Support tabs. Do not assume an arbitrary native iPhone
-backup can be imported into Android. Keep an export from the app you are using.
+How do I make a button tap, hold or repeat on iPhone?
+For an ordinary button, choose Tap to repeat → Triple tap. Turn on Hold to
+toggle and choose 1000 ms for a one-second lock. Set 100 ms as the tap interval
+for 10 presses a second. Save the layout. One or two taps press normally.
+Three quick taps repeat. A one-second hold locks a steady press. Tap again
+to stop either mode. For repeat, lift within 250 ms on each tap and begin the
+next tap within 300 ms. Double tap is also available as a repeat setting.
 
-Where are the videos?
-Both app repositories' Releases pages include the silent 30-second preview and
-the approximately 3:30 beginner guide. The longer guide illustrates the iPhone
-interface; Android uses different menu arrangements for the shared concepts.
-The companion HTML guide offers chapter links and a written reference. The
-App Store accepts previews up to 30 seconds; the longer tutorial is on GitHub.
+Can I use Y while Focus is active?
+For games that switch Focus with both stick clicks, use an ordinary iPhone
+button named Focus. Assign only X360LS,X360RS and enable Tap to toggle. Tap
+Focus, lift, then tap Y or another button. Each tap of Focus sends a fresh
+150 ms click of both sticks. The ON badge tracks your request. The game can
+end Focus independently. Check its input display to confirm your mapping.
 
-Will an update erase my layout?
-Install an app update over the same app identity. Do not uninstall first.
-Export a backup through Profiles before changing phones or installing unrelated
-builds. The Android community APK has its own identity and is separate from
-the original Android app. Keep using the matching signed community update.
+How can I make small aim movements easier?
+On iPhone open Bridge → Bridge settings → Aim start boost. Raise it a little
+if your game ignores small drags. Lower it if movement jumps. Zero turns it
+off. It saves on this device for the current profile. It applies to direct LT
+right-stick aim buttons and the aiming part of right-stick rings.
 
-Where do I ask for help?
-Use your app repository's Issues page. Include the app version, connection mode,
-console/PC type and the step that fails. Do not include passwords, private
-firmware, full device backups or chair Bluetooth identifiers.
+How do I combine controls?
+• Stick+ adds actions at different distances and directions. A stick can move
+  normally, click the stick to sprint, then press A to jump at the outside edge.
+• Button Aim combines a button action with finger movement. Set aim output to
+  the right stick. LT:1.0,RT:1.0 holds both triggers. LT:1.0,RT:1.0(R100)(U50)
+  holds aim and asks for 50 ms shots every 100 ms. Firing depends on the game.
+• On iPhone select Hold to keep aiming to lock a suitable aim button. Drag the
+  locked button to adjust aim. Double-tap without dragging to exit. The iPhone
+  README includes separate Focus and scope setup examples.
+• On iPhone create a new button. Enable Button Aim, choose Left stick as the
+  aim output, then Use Drive + Brake. Touch to accelerate. Move sideways to
+  steer, up to brake left or down to brake right. Lift to release. The optional
+  Double-tap for nitro setting uses the button you assign.
+• Touch Aim can use contact readings if your screen can tell two comfortable
+  touches apart. Use separate buttons or a floating ring if the readings match.
+• Macro Mode completes a timed sequence after one tap. Commands default to
+  200 ms. D delays count from activation. U sets individual press lengths.
+  Commands with the same delay run together.
+• Center stops retained stick movement. On iPhone, Edit → Add → Auto-center
+  toggle lets you switch between returning to center and keeping a position.
 
-Hardware references
-Raspberry Pi Pico W / WH:
+Are the two apps identical?
+They share many controller features, starters and receiver choices. Android
+preview 10 has its own interface and picture guide. The newer iPhone options
+for tap count, Drive + Brake, per-profile aim boost and finding the phone
+Pico automatically are specific to iPhone. The videos show the iPhone interface
+and may show an earlier version. Use the written setup steps for newer options.
+
+How do I protect my layout?
+Install a matching app update over the current copy. Do not uninstall first.
+Back up your profiles before changing devices or trying a different build.
+On iPhone choose Profiles → Export all profiles. Native backups using triple
+tap require format 29 support. Use this version or newer to open them. Use
+Import Android profiles for supported Android documents. An Android original
+can be exported unchanged. Some iPhone edits cannot be exported to Android.
+The signed Android community app is separate from the original Android app.
+
+Where can I ask for help?
+Include the app version, connection mode, hardware and the failing step.
+Issues are public. Keep passwords, firmware files, profiles, personal details
+and device identifiers private.
+
+https://github.com/kortorder/simplecontroller-ios/issues
+https://github.com/kortorder/simplecontroller-android/issues
+
+HARDWARE REFERENCES
+
+Raspberry Pi Pico W and WH
 https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html
-Microsoft XAC input-device specification (USB power and input mapping):
+
+Microsoft Xbox Adaptive Controller input specification
 https://assets.xboxservices.com/assets/b8/05/b8055a56-827c-48f8-b8ec-2c7aa66ef069.pdf
-Permobil Omni2 Mouse quick guide:
+
+Permobil Omni2 Mouse quick guide
 https://hub.permobil.com/hubfs/Education%20Resources/Omni2%20Mouse%20Quick%20Guide.pdf

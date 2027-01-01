@@ -358,7 +358,7 @@ struct ContentView: View {
     }
 
     private func connectFromMenu() {
-        if model.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !model.hasConnectionAddress {
             openBridgeSettings()
         } else {
             model.setMode(.bridge)
@@ -520,7 +520,7 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(model.bridgeProtocol.isDesktopReceiver ? "Start the free receiver on your computer. Use its IPv4 address and port; both devices must share your local network. No Pico or adaptive controller is needed. Support → PC explains setup for Mac and Windows." : "Use the Pico’s Wi-Fi address. Your iPhone and Pico must be on the same network.")
+                    Text(model.bridgeProtocol.isDesktopReceiver ? "Start the free receiver on your computer. Use its IPv4 address and port; both devices must share your local network. No Pico or adaptive controller is needed. Support → PC explains setup for Mac and Windows." : model.offersPicoDiscovery && model.autoPicoEnabled ? "Your iPhone will find your paired phone Pico on the same Wi-Fi." : "Use the Pico’s Wi-Fi address. Your iPhone and Pico must be on the same network.")
                         .font(.subheadline)
                 }
                 bridgeAddress
@@ -530,10 +530,11 @@ struct ContentView: View {
                         connectAfterBridgeSettings = true
                         showingBridgeSettings = false
                     }
-                    .disabled(model.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!model.hasConnectionAddress)
                 } footer: {
                     Text("Done saves your settings and updates an active connection. If disconnected, use Save and connect to start.")
                 }
+                aimBoostSettings
                 bridgeOptions
             }
             .navigationTitle("Bridge settings")
@@ -541,27 +542,82 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { model.saveSettings(); showingBridgeSettings = false }
+                        .disabled(model.invalidPicoDraft)
                 }
             }
         }
     }
 
+    private var aimBoostSettings: some View {
+        Section {
+            Stepper(value: Binding(get: { model.aimStartBoost }, set: { model.setAimStartBoost($0) }),
+                    in: 0...20, step: 1) {
+                LabeledContent("Aim start boost", value: model.aimStartBoost == 0 ? "Off" : "\(model.aimStartBoost)%")
+            }
+            .accessibilityLabel("Aim start boost")
+            .accessibilityValue(model.aimStartBoost == 0 ? "Off" : "\(model.aimStartBoost) percent")
+            if model.aimBoostSaveFailed {
+                Text("Couldn’t save the new boost. Your previous setting is still active.")
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Small aim movements · \(model.profile.name)")
+        } footer: {
+            Text("Increase if the game ignores small drags. Lower it if the camera jumps. Zero turns it off. Applies to LT aim buttons and right-stick aim rings on this device. Saves immediately for this profile.")
+        }
+    }
+
     private var bridgeAddress: some View {
         Section(model.bridgeProtocol == .macPC ? "Your Mac" : model.bridgeProtocol == .windowsPC ? "Your Windows PC" : "Your Pico") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Wi-Fi address").font(.caption).foregroundStyle(.secondary)
-                TextField(model.bridgeProtocol.isDesktopReceiver ? "PC IPv4 address" : "Bridge IPv4 address", text: $model.host)
-                    .keyboardType(.decimalPad)
-                    .textContentType(.none)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel(model.bridgeProtocol.isDesktopReceiver ? "PC IPv4 address" : "Bridge IPv4 address")
-                    .accessibilityHint(model.bridgeProtocol.isDesktopReceiver ? "Enter the IPv4 address printed by the computer receiver." : "Enter the bridge address provided during setup, not the Xbox console address.")
+            if model.offersPicoDiscovery {
+                Toggle("Find my Pico automatically", isOn: $model.autoPicoEnabled)
+                    .accessibilityHint("Finds your paired phone Pico again when its address changes.")
+            }
+            if model.offersPicoDiscovery && model.autoPicoEnabled {
+                picoPairingField
+            } else {
+                manualBridgeAddress
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Port").font(.caption).foregroundStyle(.secondary)
                 TextField("Port", text: $model.portText).keyboardType(.numberPad).accessibilityLabel("Port")
             }
+        }
+    }
+
+    @ViewBuilder private var picoPairingField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Phone Pico Wi-Fi ID").font(.caption).foregroundStyle(.secondary)
+            TextField("12 letters and numbers", text: $model.picoIDDraft)
+                .keyboardType(.asciiCapable)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Phone Pico Wi-Fi ID")
+                .accessibilityHint("Enter the phone bridge’s Wi-Fi MAC address from your router. You can include colons or hyphens.")
+            if model.invalidPicoDraft && !model.picoIDDraft.isEmpty {
+                Text("Check the Wi-Fi MAC address. Use 12 digits from 0 to 9 or letters A to F, optionally grouped in pairs with colons or hyphens.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        Text("In your router’s device list, find the phone Pico and copy its Wi-Fi MAC address. You can also use the 12 characters after SCX2- in its Bonjour name. The chair Pico has a different ID.")
+            .font(.footnote).foregroundStyle(.secondary)
+        if !model.settingsHost.isEmpty {
+            LabeledContent("Last address", value: model.settingsHost)
+        }
+        Text("Requires phone Pico firmware with Bonjour. Turn off automatic discovery to enter an address manually.")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private var manualBridgeAddress: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Wi-Fi address").font(.caption).foregroundStyle(.secondary)
+            TextField(model.bridgeProtocol.isDesktopReceiver ? "PC IPv4 address" : "Bridge IPv4 address", text: $model.host)
+                .keyboardType(.decimalPad)
+                .textContentType(.none)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityLabel(model.bridgeProtocol.isDesktopReceiver ? "PC IPv4 address" : "Bridge IPv4 address")
+                .accessibilityHint(model.bridgeProtocol.isDesktopReceiver ? "Enter the IPv4 address printed by the computer receiver." : "Enter the bridge address provided during setup, not the Xbox console address.")
         }
     }
 
@@ -653,6 +709,7 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { model.saveSettings(); showingSettings = false }
+                        .disabled(model.invalidPicoDraft)
                 }
             }
             .confirmationDialog("Start a fresh profile library?", isPresented: $confirmingProfilesRestore, titleVisibility: .visible) {

@@ -1,104 +1,140 @@
 # Simple Controller for iPhone
 
-Simple Controller turns an iPhone into a customizable, one-finger controller. Create profiles and pages, place buttons and sticks where they are comfortable, and try them in Practice. The app supports an optional Cronus Zen USB pressure mode, retains USB full-press LT/RT output and keeps your bridge connection enabled across pages, profiles and settings, and reconnects automatically when you reopen the app. Macro Mode and adjustable automatic release remain available. On first launch, swipe through the eight-page picture guide, then choose Shooter, Racing, Sports or Open World. Existing installations keep their profiles and can replay the guide through Support. To try another layout, tap **Profiles → Game starters** and choose a category. Each choice opens an editable personal copy.
+Build a controller around the movements you find comfortable. Put buttons within reach, move and jump with one finger, or steer and brake without lifting. Start in **Practice** on your iPhone. You can build and test a layout without a console, receiver or account.
 
-Shooter includes independent Aim and Fire and a combined pad. Racing lets one finger steer while pressing the throttle or brake. Sports offers movement, short and long passes, shooting and sprint. Open World has On foot and Drive pages. Every starter includes a Menus page with the Xbox D-pad, A, B, Menu and View. Button assignments depend on the game. Page changes release old actions and prepare the bridge automatically; no Connect tap is needed.
+**iPhone source version 1.0.18 (build 57)** · iOS 17 or later. The [US App Store listing](https://apps.apple.com/us/app/simple-controller/id6834564165) shows the version Apple currently offers. The source here may be newer.
 
-## Controller options
+[Beginner video • 3:30](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-Beginner-Guide.mp4) · [30-second preview](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/videos/Simple-Controller-App-Store-Preview.mp4) · [Setup FAQ](FAQ.txt) · [Downloads](https://github.com/kortorder/simplecontroller-ios/releases) · [Android app](https://github.com/kortorder/simplecontroller-android)
 
-- **Auto-center while playing:** tap **Edit → Add → Auto-center toggle**, place the small circular button, then Save. Tap it during play to switch all sticks and stick-style Button Aim controls between centering on lift and staying in position. Its ON / OFF / MIXED indicator shows the current state. Turning centering on clears movement left behind by a released touch; an active touch continues normally. The choice lasts across pages and Stop, until you select or reload a profile. It does not overwrite the profile's saved Auto-center settings. **Center** stops retained movement without changing that choice.
-- The same local action is available in Stick+ stage settings. `AUTO_CENTER_TOGGLE`, `AUTO_CENTER_ON` and `AUTO_CENTER_OFF` must each be used alone. Entering an edge stage toggles once; pull inward before trying it again. For one-shot Xbox actions such as `X360A(U100)`, enable **Deliberate edge reactivation** to require a small inward move before another press. This avoids repeated edge taps from slight finger movement.
-- A repeating aim-and-fire pad can use `LT:0.5,RT:0.7(R100)(U50)` with Button Aim set to the right stick: aim stays held while RT presses for 50 milliseconds every 100 milliseconds. `LT:0.5,RT:0.7` holds both triggers steadily instead. With Hold Toggle off, lifting releases either pad. Actual firing speed depends on the game and weapon; USB full-press trigger mode sends each positive pressure as a full press.
-- **Macro Mode** completes a button's sequence after a quick tap. Open Edit, hold the button to open its settings, enable Macro Mode under Button behavior, then tap Done and Save layout. Commands without an explicit duration press for **200 milliseconds**. Each run starts once. Further taps during a run are ignored, and holding the finger down lets that run finish. Release all and interruptions cancel it.
-- **Automatic release** uses `(U100)` to press an action for 100 milliseconds after it starts. For example, `X360A(U100),X360A(D500)(U100),X360B(D800)(U100)` with Macro Mode taps A, A again at 500 milliseconds, then B at 800 milliseconds. D delays count from activation, so matching delays start together. Give repeated presses of the same button a gap between their held periods. Ordinary controls can also use U, with normal early release on lift.
-- Commands can run immediately, on release, after a delay, with repeat, or with a release delay. For example, `LT:0.5(HRD200)` keeps a half-pressed left trigger for 200 milliseconds after lift. Touch Aim tracks held stages as your fingertip lifts.
-- Each manual Touch Aim stage can have its own aiming sensitivity and entry confirmation time. Sensor actions still require local setup.
-- Floating rings can use compact boost bands, separate movement and aiming actions and distances, direct fine aim, and an optional delay bypass for a direct Boost 2 touch. Finish can require a direct tap.
-- Existing saved layouts keep their settings. Profiles now support up to **128 controls**. New native backups use format 24 and require version 1.0.3 or later; earlier backups still import. Edited Android export reports unsupported new options instead of silently discarding them; an imported Android original remains available unchanged.
+## Try a controller in a minute
 
-## Find the controls
+1. Open **Profiles → Game starters**. Choose **Shooter** to aim and fire, **Racing** to steer and accelerate, **Sports** to pass and shoot, or **Open World** to switch between walking and driving. Each selection makes an editable copy. Every starter has a **Menus** page with a D-pad, A, B, Menu and View.
+2. In **Practice**, touch a button and lift. Try a stick, then tap **Center** to bring it back. **Stop** releases all phone actions, including holds, repeating buttons and macros. Physical switches and the chair joystick work independently.
+3. Tap **Edit**. Drag controls to your comfortable side of the screen. Hold a control to change its size, name, actions or behavior. Use **Add** for a new control. Tap **Done** in the control editor and **Save** on the controller. **Cancel** restores the last saved layout.
+4. Try your controls in the game’s input test before playing. Games assign different actions to the same buttons. You can change each assignment without moving the button.
 
-The controller uses the full screen in version **1.0.3 (build 42)**. In Edit, drag a control to any edge; its frame stays inside the screen. Existing profiles retain their saved positions and settings, with normalized positions adapting to the larger surface. The iPhone's physical cutout and rounded corners still limit visible pixels.
+The first launch includes an illustrated guide. Reopen it from **Bridge → Support → Learn** or **Tools → All controls → Support**. The **PC** and **Console** tabs explain connections. [More practice profiles](profiles/README.md) are available to import.
 
-The compact menu stays at the top while it is open. Tap **Hide** to replace it with a small, circular **Open menu** button showing three horizontal lines. Drag that 44-point circle to a comfortable place; tap it to reopen the menu at the top. Dragging the circle does not open the menu.
+## Choose a connection
 
-The compact actions toolbar starts near the bottom. Drag its **four-way-arrow handle** to place it elsewhere and free the bottom area for game controls. Its small, circular buttons are **Edit**, **Center** and **Stop** during play, or **Cancel**, **Add** and **Save** while editing. Center re-centers the sticks; Stop releases all phone inputs while keeping the bridge connection enabled.
+| Where you play | What to use | What to enter on the iPhone |
+| --- | --- | --- |
+| Windows | [Free receiver](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/PC-Receiver.zip) and the virtual controller driver | **Windows PC • free receiver**, computer IPv4 address and port **42734** |
+| Mac | [Same free receiver](https://github.com/kortorder/simplecontroller-ios/raw/refs/heads/main/PC-Receiver.zip) for keyboard and mouse games | **Mac • keyboard and mouse**, computer IPv4 address and port **42734** |
+| Xbox | [Phone Pico W bridge](https://github.com/kortorder/simplecontroller-pico-wifi-bridge) and Xbox Adaptive Controller | **SCX2**, phone Pico on port **42736** |
+| Xbox with a Permobil Omni2 joystick | Add the [chair Pico W](https://github.com/kortorder/omni2-pico-xbox-joystick) in the right USB port | Same phone Pico settings. The two Picos communicate separately. |
 
-Tap the actions toolbar's **minus button** to hide it. A separate, draggable 44-point circle with a sliders icon appears; tap that **Open actions menu** circle to bring the toolbar back. The top menu and actions toolbar can be hidden independently, and the app remembers both choices.
+Open **Bridge → Bridge settings**, select the protocol, enter the address and port, and tap **Save and connect**. Allow Local Network access. Keep devices on the same trusted home network. Guest Wi-Fi or a VPN can block them. The computer can use Ethernet on that network.
 
-Tap the actions toolbar's **…** button to open **Toolbar position**:
+### Windows and Mac
 
-- Turn **Vertical toolbar** on to stack its buttons in a narrow column, or off to put them in a row. This choice is saved and applies in both portrait and landscape. Tap **Done** to return to the controller.
-- Choose **Top**, **Bottom**, **Left** or **Right** to move it to a screen edge, or use its arrow handle for a position in between.
-- **Reset position** restores the actions toolbar's default position in the current orientation. **Reset all toolbars** restores positions in both orientations, including both minimized menu circles. It keeps the horizontal or vertical choice and whether each menu is hidden.
+Extract the entire **PC-Receiver.zip** on the gaming computer. Follow the [receiver setup guide](receiver/README.md) and leave the receiver window open. It shows the IPv4 address and port to type into your phone. Both routes work without a Pico or console hardware.
 
-Toolbar and menu-circle positions are remembered separately for portrait and landscape. These settings are separate from profiles: moving a toolbar or changing its shape does not move game controls, change payloads, or require Save. Toolbar moves release current actions without disconnecting the bridge. An overflow arrow marks action-toolbar content that can scroll when space is limited.
+- **Windows** uses a virtual Xbox gamepad, keyboard and mouse. It supports analog sticks and trigger pressure. Use 64-bit Intel/AMD Windows and 64-bit Python 3.10 or later. Follow the guide for the archived ViGEmBus 1.22.0 driver. Run **Setup-Windows-Receiver.bat** once and **Start-Windows-Receiver.bat** when playing. Windows ARM is unsupported.
+- **Mac** uses macOS 13 or later and Python 3.10 or later. Run **Start-Mac-Receiver.command** and follow the guide’s Accessibility permission steps. The left stick sends WASD, the right stick moves the mouse, LT right-clicks and RT left-clicks. Use **Configure-Mac-Receiver.command** to change assignments. Games must accept keyboard and mouse input. This route has no native virtual gamepad, analog steering or partial trigger pressure.
+- Neither route sends the Xbox logo or Share button. Test your game’s bindings and release behavior. A lost connection expires iPhone inputs at the receiver after 500 ms.
 
-The top menu provides these shortcuts:
+### Xbox and an optional chair joystick
 
-- **Bridge** opens connection choices and settings. Its status is visible without scrolling.
-- **Profiles** selects a controller profile; **Page** switches pages within it.
-- **Camera** turns Camera Follow on or off in Practice, Windows PC or Mac mode. Camera strength is in Tools.
-- **Tools** opens **All controls**, a full-height list with settings, camera strength, profiles, pages, Support and status.
-- **Support** is available in Bridge and All controls. Its **Learn / PC / Console** tabs include the picture guide, free Windows and Mac receiver instructions and links to the console bridge projects.
+Use a **Raspberry Pi Pico W or Pico WH with the RP2040 chip**, a micro-USB data cable and an Xbox Adaptive Controller (XAC) with a compatible rear DC supply for the side USB ports. A blank Pico needs its own firmware. Follow the [phone Pico setup guide](https://github.com/kortorder/simplecontroller-pico-wifi-bridge) to configure the board privately for 2.4 GHz Wi-Fi. Keep the configured firmware and network details private.
 
-## Connect to Windows or Mac without extra hardware
+1. Plug the programmed phone Pico into the XAC’s **left** USB port. On iPhone choose **SCX2** and port **42736**. For manual setup, enter the **phone Pico’s current IPv4 address**. Use the bridge guide’s discovery helper or your router’s device list to find it.
+2. For ordinary triggers, choose **LT and RT output → USB buttons (full press)**. In Xbox Accessories assign **X1 → Left Trigger** and **X2 → Right Trigger** in an editable XAC profile. Save and activate its slot. Check whether other switches already use X1 or X2. The mapping applies to them too.
+3. Test a button, movement, each trigger, both triggers together and **Stop** in Xbox Accessories. Any positive trigger pressure sends a full press in USB buttons mode. Practice still displays the saved pressure. Choose **Off** if you do not need triggers.
+4. For an Omni2, use a **second** board with the [chair firmware](https://github.com/kortorder/omni2-pico-xbox-joystick) in the XAC’s **right** USB port. Pair it with the parked chair’s **Bluetooth → Mouse 2**. The Mac nudge editor can turn unwanted shortcuts off.
 
-Download **PC-Receiver.zip** from [Releases](https://github.com/kortorder/simplecontroller-ios/releases) and follow the [receiver setup guide](receiver/README.md). Enter the computer's local IPv4 address and port **42734** in **Bridge → Bridge settings**. Keep the receiver open while playing. This is a free software route; no Pico or adaptive controller is needed.
+With both side ports occupied, install the optional [shared right-stick firmware on both boards](docs/CHAIR_RIGHT_STICK_RELAY.md) to aim from either device. A phone drag takes priority. Center the phone stick to return control to the chair. If A and the left stick work but the phone camera does not, check this second connection.
 
-- **Windows PC • free receiver** uses the virtual Xbox controller, keyboard and mouse. It supports analog sticks and adjustable trigger pressure. Install the official final ViGEmBus driver linked in the guide; this free driver is archived/end-of-life. Windows ARM is not supported.
-- **Mac • keyboard and mouse** uses the new Mac receiver. Start **Start-Mac-Receiver.command** on macOS 13 or later with Python 3.10 or later, follow its Accessibility permission instructions, and enter the Mac's address. Existing layouts map left stick to WASD, right stick to mouse movement, LT to right-click and RT to left-click. Buttons and the D-pad map to keys. Mappings are configurable on the Mac without changing your phone profiles.
+**Other hardware.** Partial trigger pressure through an XAC requires the additional [analog circuit](https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/docs/ANALOG_TRIGGER_HARDWARE.md). **USB adjustable (Cronus Zen)** requires separate XInput firmware. [Zen and Controller Assist](https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/docs/CRONUS_ZEN.md) are experimental and still need hardware verification. The XAC firmware cannot plug directly into a PS5 or Sony Access controller. Read the [PlayStation section of the FAQ](FAQ.txt) before buying hardware.
 
-Mac output is keyboard/mouse, **not a native virtual Xbox controller**: movement keys and trigger clicks are digital, so analog steering/partial pressure and games requiring a gamepad are not supported by this route. Match the receiver mapping to each game's keyboard controls. Keyboard/mouse payloads, touchpads, holds, timed actions and Camera Follow remain available. Neither PC route sends Xbox Guide/logo or Share.
+## If the bridge address changes
 
-A connection starts neutral, and a lost iPhone link clears phone input after a 500 ms receiver lease. Stop and app interruptions release phone actions. Protocol and automated input checks do not prove compatibility with every game; physical Windows driver/game acceptance remains separate.
+**Manual setup.** Check that the phone Pico has power and is on your home Wi-Fi. Open **Bridge → Bridge settings**, update its Wi-Fi address and tap **Save and connect**. A router address reservation can keep the address stable. A computer receiver uses the address printed by that computer.
 
-## Beginner help and videos
+**Automatic discovery** can follow your phone Pico when the router gives it a new address. Use [phone bridge 0.25.1 built with `--app-discovery`](https://github.com/kortorder/simplecontroller-pico-wifi-bridge#connect-an-iphone).
 
-- [Connection and beginner FAQ](FAQ.txt): Pico model, Xbox setup, PC setup and qualified PlayStation guidance.
-- [Instructional videos and downloads](https://github.com/kortorder/simplecontroller-ios/releases): silent 30-second preview, 3-minute-30-second beginner guide and companion instructions. The tutorial shows the iPhone interface; the Android app has its own illustrated guide and some features differ.
-- On first installation, the offline illustrated guide covers comfortable controls, Stick+, aim/fire, drive/steer, holds/macros, profiles, PC IP setup and console support. Skip, resume or replay it at any time. It does not replace existing profiles.
+1. Find the **phone Pico’s Wi-Fi MAC address** in your router’s device list. This is the board plugged into the left port. On a Mac, the 12 characters after `SCX2-` in its Bonjour service name also identify that board.
+2. On iPhone, go to **Bridge → Bridge settings**. Select **SCX2**, enter port **42736** and turn on **Find my Pico automatically**.
+3. Enter that address in **Phone Pico Wi-Fi ID**. You can use 12 hexadecimal characters or six pairs separated by colons or hyphens. Tap **Save and connect**. You can leave the IPv4 address out.
+
+If discovery fails, allow local multicast and direct communication between devices or turn off automatic discovery to enter the current IPv4 address manually. The optional [chair discovery](docs/CHAIR_RIGHT_STICK_RELAY.md) is a separate setup between the two Picos.
+
+**Reconnecting.** Changing profiles or pages, opening settings and tapping **Stop** clear earlier actions and prepare the bridge again. Lift your finger and touch again after connection. Leaving the app releases inputs. Reopening it can reconnect to the saved destination, even after five minutes. A connection always starts with controls released. **Disconnect** pauses retries for this visit. Select **Practice on this iPhone** to stay offline across launches.
+
+## Set up one-finger controls
+
+Tap **Edit**, then hold a button or stick to change it. These are examples you can add to any suitable layout. The game decides what each action does.
+
+### Tap, lock or repeat
+
+- **Tap to toggle** holds an ordinary button on the first tap and releases it on the next. This works well for a stick click you want to keep pressed.
+- **Tap to repeat → Triple tap** lets one or two taps work normally. Three quick taps start repeat. Choose **Double tap** if you want it to start sooner. Lift within 250 ms each time and start the next tap within 300 ms. Tap once to stop.
+- To get both repeat and a steady hold on the same button, enable **Hold to toggle** alongside **Tap to repeat**. For example, choose **1000 ms** for the hold and **100 ms** for the repeat interval. A one-second hold locks a steady press. A triple tap repeats 10 times a second. One tap stops either mode.
+- Use **Toggle Auto-Tap** if a single tap should start repeating. This is a separate option.
+
+### Aim and fire
+
+Turn on **Button Aim**. Under **Aim movement settings**, select **Right stick**. For the examples below, select **When touched**, enable **Custom payload** and type the command shown.
+
+| What you want | Payload | How to use it |
+| --- | --- | --- |
+| Aim | `LT:1.0` | Touch to aim and drag to move the camera. |
+| Aim with repeated shots | `LT:1.0,RT:1.0(R100)(U50)` | Hold aim and tap RT for 50 ms every 100 ms. |
+| Aim with continuous fire | `LT:1.0,RT:1.0` | Keep both triggers down while dragging. |
+| Aim with Focus | `LT:1.0,X360LS,X360RS` | Enable **Hold to keep aiming**. Hold to lock aim and click both sticks. |
+| Aim with a scope | `LT:1.0,X360RS(D200)(U200)` | Enable **Hold to keep aiming**. Hold to lock and click RS after a short delay. |
+
+With **Hold to keep aiming** off and no other hold mode selected, lift to release. With it on, aiming starts on touch for these LT controls. Hold to lock and start the remaining actions, then lift to use another button. Drag the locked pad to adjust aim. With the Focus or scope examples, one tap toggles Focus while aim stays locked. Double-tap without dragging to exit.
+
+For a standalone **Focus** button, name an ordinary button **Focus**, assign only `X360LS,X360RS` and turn on **Tap to toggle**. Each tap clicks both sticks together for 150 ms. Lift, then tap another button such as Y. Tap Focus again to send the exit click. The indicator shows the last request. The game can end Focus independently.
+
+If tiny drags do too little, raise **Bridge → Bridge settings → Aim start boost** a little. Lower it if the camera jumps. The setting runs from 0% (off) to 20% for LT aim pads and right-stick aim rings. It saves immediately for this profile on this phone. A normal stick and steering keep their own sensitivity.
+
+**Touch Aim** uses contact measurements that vary by device. You can tune each stage’s sensitivity and entry time. If two comfortable touches give the same reading, use separate buttons or a floating ring. A ring can combine movement, fine aim and extra actions at different distances. **Finish** can require a direct tap.
+
+### Drive, steer and brake on one pad
+
+Create a new button, enable **Button Aim** and choose **Aim movement settings → Aim output → Left stick**. Tap **Use Drive + Brake**. This replaces that button’s action, so keep any separate pedals you still use.
+
+- Touch to accelerate. Slide left or right to steer while accelerating.
+- Slide up to brake and steer left, or down to brake and steer right. Move sideways again to accelerate. Lift to release.
+- Choose **Double-tap for nitro** and assign the input your game uses. Tap twice in the same spot. You can keep the second touch down to steer.
+- For a separate steering pad, use **Stick movement → Up/down for steering** or **Reverse left/right** under Aim movement settings.
+
+### Move, run and jump with Stick+
+
+Edit a stick, choose **Stick+** and try **Apply forward example**. Up to halfway, moving the stick just moves. Above halfway it adds a left-stick click. Beyond 95% it replaces that click with A. Adjust the directions, thresholds and actions to match your game. **Repeat Stick+ buttons** can repeat an assigned button without turning on global Turbo.
+
+For a one-shot action such as `X360A(U100)`, turn on **Deliberate edge reactivation**. Move inward before triggering the edge again. You can also put `AUTO_CENTER_TOGGLE`, `AUTO_CENTER_ON` or `AUTO_CENTER_OFF` alone in a stage.
+
+**Edit → Add → Auto-center toggle** creates a button that switches sticks and stick-style aim pads between returning to center and staying where you left them. Turning it on clears retained movement. The override lasts across pages and Stop until a profile reload. **Center** brings the sticks back without changing the setting.
+
+### Timed combinations
+
+**Macro Mode** runs the whole sequence after one tap. Each command defaults to **200 ms**. Try `X360A(U100),X360A(D500)(U100),X360B(D800)(U100)`. It taps A immediately, A again at 500 ms, then B at 800 ms. **D** measures time from the initial activation. **U** sets how long each press lasts. Equal delays start together. Leave gaps between separate presses of the same button.
+
+Holding the button or tapping it again during the run does not restart it. **Stop**, interruptions and page changes cancel it. Ordinary controls can use U with early release on lift. `LT:0.5(HRD200)` asks for a half press continuing for 200 ms after release. USB buttons mode still sends full pressure.
+
+## Fit the screen to your reach
+
+Drag controls to the edges in Edit. Rounded corners and the camera cutout can hide part of a control. The compact top menu stays fixed while open. Tap **Hide** to turn it into a movable circle with three lines. Tap the circle to restore the menu.
+
+Drag the actions toolbar by its **four-way arrow**. Tap **… → Vertical toolbar** to stack the buttons, choose an edge or reset positions. The **minus** button hides the toolbar behind a movable sliders circle. Tap the circle to bring it back. Both menus can be hidden independently. Positions are remembered separately in portrait and landscape. Moving a toolbar releases phone actions and preserves the layout.
+
+**Camera** controls Camera Follow in Practice and computer modes. **Tools → All controls** includes camera strength, profiles, pages, Support and connection status.
+
+## Backups and compatibility
+
+Use **Profiles → Export all profiles** before changing devices or testing a different build. Keep that file private. Each profile supports up to 128 controls. The app reads older backups and writes the format your features require. **Triple tap** uses native library format 29. Use this version or newer to open a backup that includes it. Older iPhone builds may reject newer features.
+
+Use **Import iPhone profiles** for native backups or **Import Android profiles** for supported Android files. The original Android file remains available. Edited export flags options Android cannot represent. Android’s community preview has its own interface and gesture options.
 
 ## Build on a Mac
 
-1. Extract the ZIP, or clone this repository. Open `SimpleController.xcodeproj` in Xcode.
-2. Select the **SimpleController** scheme and an iPhone simulator, then choose **Run** to use Practice.
-3. To use your iPhone, connect it to the Mac. Select the phone as the destination, choose your Apple team under **Signing & Capabilities**, then run. The bundle identifier must be available to the selected team.
+1. Clone this repository or extract the [source ZIP](https://github.com/kortorder/simplecontroller-ios/archive/refs/heads/main.zip). Open `SimpleController.xcodeproj` in Xcode.
+2. Select the **SimpleController** scheme and an iPhone simulator. Run to try Practice without signing.
+3. To run on a physical iPhone, choose the phone as your destination, choose your Apple team under **Signing & Capabilities** and use a bundle identifier available to that team. A separately signed build can have its own data, so export your profiles first.
 
-The project targets iOS 17 or later and includes its local Swift package. The current build was verified with Xcode 27.2. Run `swift test --package-path Packages/ControllerCore` for package tests and `bash scripts/check.sh` for app-model checks. Builds on a simulator do not need a signing team.
+The project includes its local Swift package. Run `swift test --package-path Packages/ControllerCore` for package tests and `bash scripts/check.sh` for app-model checks.
 
-## Xbox and Android
-
-The [Wi-Fi Pico bridge](https://github.com/kortorder/simplecontroller-pico-wifi-bridge) connects the phone to the Xbox Adaptive Controller. The [Omni2 wheelchair joystick bridge](https://github.com/kortorder/omni2-pico-xbox-joystick) is a separate Pico for the chair's Bluetooth joystick. The existing phone buttons, sticks and wheelchair joystick have been checked on Xbox. The user also confirmed USB LT/RT press/release, simultaneous chair right-stick input and page switching without manual reconnect in Xbox Accessories. Adjustable pressure can use the analog-circuit firmware, or the new experimental XInput firmware through Cronus Zen. The Zen route has passed software checks and cross-builds; its actual Xbox connection and combination with the chair still require physical verification.
-
-The [Android project](https://github.com/kortorder/simplecontroller-android) distributes the Android community preview.
-
-## Staying connected
-
-After you save valid bridge settings or connect a bridge, opening or returning to the app connects to that saved bridge automatically, unless you have explicitly selected Practice. The previous five-minute cutoff no longer applies. Every new connection starts with released controls and waits for the bridge's neutral confirmation; old holds, repeating buttons and macros never resume on their own. Connection attempts run only while the app is active.
-
-Changing pages or profiles, opening settings, editing, and Stop / Release all keep the connection enabled. Old actions are cleared immediately; a fresh neutral handshake briefly pauses controls before you can touch them again. If Wi-Fi or the bridge is unavailable, controls remain released while the open app retries automatically.
-
-**Disconnect** stops the current connection and retries for this visit. The next time you leave the app and open it again, the saved bridge can reconnect. A temporary permission prompt or notification does not undo Disconnect. Choose **Practice on this iPhone** to keep using Practice across app openings; it stays selected until you choose the bridge again.
-
-For a new bridge, enter its address and port in Bridge settings and use **Save and connect**. If you save a new valid address while the bridge is offline, the next opening retries that new address. Unsaved form edits are not used. An invalid saved address or port blocks automatic reopening until corrected. Connection preferences are stored separately from profiles and never change saved layouts.
-
-## USB full-press triggers (0.22)
-
-In Bridge settings, LT and RT output offers Off, USB buttons (full press), Adjustable (circuit), and USB adjustable (Cronus Zen). Existing installations keep their previous choice. USB buttons requires the updated phone Pico firmware; use a separate Xbox Accessories controller profile that maps X1 to LT and X2 to RT, then select that profile slot. Existing switches or USB buttons assigned to X1/X2 follow those mappings too.
-
-With USB buttons selected, any positive LT/RT payload becomes a full press and zero releases it. Saved actions, pressure amounts, layouts, Macro Mode timing and the adjustable circuit option remain unchanged. In Practice the original pressure amounts still display. Unsupported firmware never silently falls back to a different trigger mode. Page/profile changes and Release all retain the connection through neutral confirmation; reopening the app reconnects automatically, always without old held inputs.
-
-When the chair Pico occupies the XAC right USB port, the chair controls the right stick. The phone can supply LT, RT and left-stick movement alongside it. With ordinary independent firmware, phone right-stick output is ignored by the XAC while the chair supplies that stick; this does not prevent phone trigger input. The optional shared-right-stick firmware for both Picos relays the phone stick to the chair Pico over Wi-Fi. Nonzero phone input takes priority, then centering hands control back to the chair. Its Mac USB/live-phone checks passed; complete combined Xbox acceptance remains a separate hardware check. See the two bridge repositories for the matching setup. Validate actual Xbox button mappings and releases before gameplay.
-
-## Cronus Zen USB pressure (0.23 candidate)
-
-Choose **USB adjustable (Cronus Zen)** only with the matching phone Pico XInput firmware. It preserves the existing LT/RT values, layouts, macros and page connection behavior. The existing XAC output choices and source are retained. The firmware choices are separate images; changing the app setting does not reflash the Pico.
-
-The intended connection is phone → Wi-Fi Pico → Zen A3 → Xbox, with a genuine Xbox controller in Zen A1. Keep the chair Pico in the XAC right USB port and connect the XAC separately to Xbox; use Xbox Controller Assist to combine them. The external-right-stick firmware option keeps the phone's RX/RY neutral so the chair owns the camera. The phone-right-stick option remains available for other setups.
-
-This candidate is software-tested, not yet physically proven with Zen or Controller Assist. Retain the known-working XAC firmware for return to the current setup. Chair nudge buttons can be set to Off through the existing maintenance settings without replacing chair firmware or erasing Bluetooth pairing. See [firmware and physical test details](docs/CRONUS_ZEN.md).
-
-## PlayStation
-
-The XAC Pico firmware is not a direct PS5 or Sony Access controller accessory. The experimental Zen/XInput source and vendor-specific adapter guidance are documented in [FAQ.txt](FAQ.txt); this project has not verified a complete physical PlayStation connection. Check the exact route before buying hardware. Existing Xbox Adaptive Controller connection options remain supported.
+[Support](docs/SUPPORT.md) · [Privacy](docs/PRIVACY.md) · [Report a problem](https://github.com/kortorder/simplecontroller-ios/issues)

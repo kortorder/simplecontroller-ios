@@ -43,7 +43,7 @@ public struct ProfileInputEngine: Sendable {
         var holdDeadline: TimeInterval?
         var suppressToggle = false
         var tapBeganAt: TimeInterval?
-        var repeatTapCandidate = false
+        var precedingTaps = 0
     }
     private enum RunMode: Sendable { case ordinary, latched, turbo, autoTap }
     private struct TimedStep: Sendable { var offset: TimeInterval; var step: ControllerPayloadStep }
@@ -110,8 +110,14 @@ public struct ProfileInputEngine: Sendable {
     private var cameraMouseOwners: Set<UUID> = []
     private var cameraSuppressionBlocked: Set<UUID> = []
     private var ordinaryLatchedControls: Set<UUID> = []
+    private var focusToggleIDs: Set<UUID>
+    private var focusClicks = StandaloneFocusClicks()
     private var repeatLatchedControls: Set<UUID> = []
-    private var firstTapEnds: [UUID: TimeInterval] = [:]
+    private struct TapSequence: Sendable {
+        let count: Int
+        let endedAt: TimeInterval
+    }
+    private var tapSequences: [UUID: TapSequence] = [:]
     public var latchedControls: Set<UUID> { ordinaryLatchedControls.union(repeatLatchedControls).union(buttons.latched) }
     private var ordinaryRetainedSticks: [UUID: StickPosition] = [:]
     public var retainedSticks: [UUID: StickPosition] {
@@ -134,6 +140,12 @@ public struct ProfileInputEngine: Sendable {
     public var touchAimScores: [UUID: Double] { touchAims.scores }
     public var touchAimIssues: [UUID: String] { touchAims.issues }
     public var activeTouchAims: Set<UUID> { touchAims.active }
+    private let startTriggerAimOnTouch: Bool
+    /// Local compensation for a game's stick dead zone. Never applied to ordinary sticks.
+    public private(set) var aimStartBoostPercent = 0
+    public mutating func setAimStartBoost(_ percent: Int) {
+        aimStartBoostPercent = min(20, max(0, percent))
+    }
     private var buttons: ButtonGestureRuntime
     public var buttonAimStates: [UUID: ButtonAimVisualState] { buttons.visuals }
     public var buttonAlternatePhases: [UUID: ButtonAlternatePhase] { buttons.phases }
@@ -188,13 +200,16 @@ public struct ProfileInputEngine: Sendable {
     private var lastTime: TimeInterval?
     private var swipeEnteredAt: [UUID: TimeInterval] = [:]
 
-    public init(profile: ControllerProfile, allowCameraFollowPractice: Bool = false) throws {
+    public init(profile: ControllerProfile, allowCameraFollowPractice: Bool = false,
+                startTriggerAimOnTouch: Bool = false) throws {
+        self.startTriggerAimOnTouch = startTriggerAimOnTouch
         try profile.validate(); self.profile = profile
         self.allowCameraFollowPractice = allowCameraFollowPractice
         cameraFollow = try CameraFollowPracticeMachine()
         currentPageID = profile.homePageID
         touchpads = TouchpadRuntime(profile: profile)
-        buttons = ButtonGestureRuntime(profile: profile)
+        focusToggleIDs = Set(profile.controls.filter(\.togglesStandaloneFocus).map(\.id))
+        buttons = ButtonGestureRuntime(profile: profile, startTriggerAimOnTouch: startTriggerAimOnTouch)
         touchAims = try TouchAimRuntime(configurations: Dictionary(uniqueKeysWithValues: profile.controls.filter(\.isTouchAim).map { ($0.id, $0.touchAim) }))
         controls = Dictionary(uniqueKeysWithValues: profile.controls.map { ($0.id, $0) })
         programs = try Dictionary(uniqueKeysWithValues: profile.controls.map { ($0.id, try $0.payloadProgram()) })
@@ -277,6 +292,7 @@ public struct ProfileInputEngine: Sendable {
         deadlines += detachedPulses.values.map { $0.start + $0.duration }
         deadlines += rings.values.compactMap(\.nextDeadline)
         deadlines += stickStageRepeats.values.map(\.nextDeadline)
+        if let next = focusClicks.nextDeadline { deadlines.append(next) }
         return deadlines.filter { !deadlineReached($0, at: time) }.min()
     }
     public mutating func apply(profile: ControllerProfile) throws {
@@ -286,10 +302,12 @@ public struct ProfileInputEngine: Sendable {
         let outer = try Self.compileOuter(profile)
         releaseAll(); dismissedFloatingButtonSessions.removeAll()
         self.autoCenterOverride = nil
+        if self.profile.id != profile.id { aimStartBoostPercent = 0 }
         self.profile = profile; self.programs = programs; stagePrograms = stages; outerPrograms = outer
         currentPageID = profile.homePageID; previousPageID = nil
         touchpads = TouchpadRuntime(profile: profile)
-        buttons = ButtonGestureRuntime(profile: profile)
+        focusToggleIDs = Set(profile.controls.filter(\.togglesStandaloneFocus).map(\.id))
+        buttons = ButtonGestureRuntime(profile: profile, startTriggerAimOnTouch: startTriggerAimOnTouch)
         touchAims = try TouchAimRuntime(configurations: Dictionary(uniqueKeysWithValues: profile.controls.filter(\.isTouchAim).map { ($0.id, $0.touchAim) }))
         controls = Dictionary(uniqueKeysWithValues: profile.controls.map { ($0.id, $0) })
     }
@@ -579,7 +597,8 @@ public struct ProfileInputEngine: Sendable {
             if removed.ownsStick { ordinaryRetainedSticks.removeValue(forKey: id); retainedTravel.removeValue(forKey: id) }
             if controls[id]?.kind == .button, !contacts.values.contains(where: { $0.control == id }) {
                 ordinaryLatchedControls.remove(id)
-                repeatLatchedControls.remove(id); firstTapEnds[id] = nil
+                focusClicks.cancel([id])
+                repeatLatchedControls.remove(id); tapSequences[id] = nil
                 if accessibilityDeadlines[id] == nil { runs.removeValue(forKey: id); fixedSticks.end(owner: id); modifiedButtons.cancel(id) } // Never detach this canceled run's pulses.
             }
         }
@@ -763,7 +782,7 @@ public struct ProfileInputEngine: Sendable {
         // A not-yet-run WAIT continuation must not begin merely because its finger lifted late.
         let departing = contacts[contact]?.control
         try validateTime(time)
-        finishDoubleTapContact(contact, at: time)
+        finishRepeatTapContact(contact, at: time)
         finishOrdinaryButtonSource(contact, at: time)
         try advance(to: time, skipping: Set([departing].compactMap { $0 }))
         finishMacroContact(contact, at: time)
@@ -790,8 +809,9 @@ public struct ProfileInputEngine: Sendable {
         contacts = contacts.filter { !removedContacts.contains($0.key) }
         buttonAccessibility = buttonAccessibility.filter { !removedContacts.contains($0.key) }
         ordinaryLatchedControls.subtract(ids)
+        focusClicks.cancel(ids)
         repeatLatchedControls.subtract(ids)
-        firstTapEnds = firstTapEnds.filter { !ids.contains($0.key) }
+        tapSequences = tapSequences.filter { !ids.contains($0.key) }
         ordinaryRetainedSticks = ordinaryRetainedSticks.filter { !ids.contains($0.key) }
         retainedTravel = retainedTravel.filter { !ids.contains($0.key) }
         accessibilityDeadlines = accessibilityDeadlines.filter { !ids.contains($0.key) }
@@ -815,7 +835,8 @@ public struct ProfileInputEngine: Sendable {
         floatingButtonSessions.removeAll()
         cameraMouseOwners.removeAll(); cameraSuppressionBlocked.removeAll(); try? cameraFollow.reset(at: lastTime ?? 0)
         contacts.removeAll(); buttonAccessibility.removeAll(); ordinaryLatchedControls.removeAll(); ordinaryRetainedSticks.removeAll(); retainedTravel.removeAll(); accessibilityDeadlines.removeAll()
-        repeatLatchedControls.removeAll(); firstTapEnds.removeAll()
+        focusClicks = .init()
+        repeatLatchedControls.removeAll(); tapSequences.removeAll()
         fixedSticks.clear(); sustainedMacros.clear(); macroStageLeases.removeAll()
         stickStageRepeats.removeAll(); modifiedButtons = .init(); modifiedStages = .init(); liveModifiedStages = []
         macroContacts.removeAll(); localStageLatches.removeAll(); edgeStageLatches.removeAll()
@@ -890,6 +911,11 @@ public struct ProfileInputEngine: Sendable {
             try advance(to: time); settle(at: time); return
         }
         if let navigation = control.pageNavigation { noteAcceptedControl(id); _ = try navigate(navigation, at: time); return }
+        if control.holdToLatchAimEnabled {
+            buttons.toggleHoldToLatch(control: id, at: time)
+            noteAcceptedControl(id)
+            try advance(to: time); settle(at: time); return
+        }
         if control.isAdvancedButton {
             // Accessibility is an explicit finite activation at the surface center; no synthetic movement.
             var token = Int.min
@@ -905,46 +931,57 @@ public struct ProfileInputEngine: Sendable {
             if !contacts.values.contains(where: { $0.control == id }), startMacro(id, at: time) {
                 modifiedButtons.end(id, at: time)
             }
-        } else if control.doubleTapRepeatEnabled && latchedControls.contains(id) {
-            ordinaryLatchedControls.remove(id); repeatLatchedControls.remove(id); firstTapEnds[id] = nil
+        } else if control.usesTapRepeat && latchedControls.contains(id) {
+            ordinaryLatchedControls.remove(id); repeatLatchedControls.remove(id); tapSequences[id] = nil
             suppressPendingHolds(for: id)
         } else if control.kind == .recenter {
             recenterSticks(fromControl: true); accessibilityDeadlines[id] = time + 0.15
         } else if control.isScrollModeToggle {
             toggleScrollMode(); accessibilityDeadlines[id] = time + 0.15
-        } else if control.autoTapEnabled || usesHoldToggle(id) || usesGlobalHold(id) {
+        } else if control.autoTapEnabled || usesHoldToggle(id) || usesImmediateToggle(id) {
             if !ordinaryLatchedControls.insert(id).inserted { ordinaryLatchedControls.remove(id) }
             suppressPendingHolds(for: id)
+            requestFocusClick(id, at: time)
         } else { accessibilityDeadlines[id] = time + 0.15 }
         if !control.macroModeEnabled { noteAcceptedControl(id) }
         settle(at: time)
     }
     private func usesHoldToggle(_ id: UUID) -> Bool {
-        guard let control = controls[id], control.buttonBehavior.holdToggle, !control.autoTapEnabled, !control.doubleTapRepeatEnabled else { return false }
+        guard let control = controls[id], control.buttonBehavior.holdToggle, !control.autoTapEnabled, !control.usesTapRepeat else { return false }
         return !(profile.turboEnabled && programs[id]?.containsLegacyWaitOrPulse == false)
     }
-    private func usesGlobalHold(_ id: UUID) -> Bool {
+    private mutating func requestFocusClick(_ id: UUID, at time: TimeInterval) {
+        guard focusToggleIDs.contains(id) else { return }
+        let alreadyDown = state.buttons.contains(.leftStick) || state.buttons.contains(.rightStick)
+        focusClicks.request(id, at: time, alreadyDown: alreadyDown)
+    }
+    private func usesImmediateToggle(_ id: UUID) -> Bool {
+        // Explicit per-button toggles use the existing latch and cancellation paths,
+        // independent of the profile-wide Hold shortcut or Turbo.
+        if controls[id]?.tapToHoldEnabled == true { return true }
         guard profile.globalHoldEnabled, let control = controls[id], let program = programs[id],
               control.kind == .button, !control.buttonBehavior.holdToggle, !control.autoTapEnabled,
-              !control.isAdvancedButton, !control.isLocalAction, !control.macroModeEnabled, !control.doubleTapRepeatEnabled,
+              !control.isAdvancedButton, !control.isLocalAction, !control.macroModeEnabled, !control.usesTapRepeat,
               program.hasAnyOutput else { return false }
         return !(profile.turboEnabled && !program.containsLegacyWaitOrPulse)
     }
     private mutating func enterButton(contact: Int, control id: UUID, time: TimeInterval, recognizesTap: Bool = true) {
         guard let control = controls[id] else { return }
         var next = Contact(control: id)
-        if control.doubleTapRepeatEnabled {
+        if control.usesTapRepeat {
             if contacts.values.contains(where: { $0.control == id }) {
                 next.suppressToggle = true
             } else if latchedControls.contains(id) {
                 ordinaryLatchedControls.remove(id); repeatLatchedControls.remove(id)
-                firstTapEnds[id] = nil; next.suppressToggle = true
+                tapSequences[id] = nil; next.suppressToggle = true
             } else {
                 if recognizesTap {
                     next.tapBeganAt = time
-                    next.repeatTapCandidate = firstTapEnds[id].map { time - $0 <= 0.3 } ?? false
+                    if let prior = tapSequences[id], GestureDeadline.reached(time, at: prior.endedAt + 0.300) {
+                        next.precedingTaps = prior.count
+                    }
                 }
-                firstTapEnds[id] = nil
+                tapSequences[id] = nil
                 if control.buttonBehavior.holdToggle {
                     next.holdDeadline = time + Double(control.buttonBehavior.holdMilliseconds) / 1000
                 }
@@ -957,13 +994,14 @@ public struct ProfileInputEngine: Sendable {
             if !contacts.values.contains(where: { $0.control == id }) {
                 if !ordinaryLatchedControls.insert(id).inserted { ordinaryLatchedControls.remove(id) }
             }
-        } else if usesGlobalHold(id) {
+        } else if usesImmediateToggle(id) {
             // All fingers on one instance share one logical activation. A second finger must not
             // toggle the latch established by the first; the next independent touch unlatches it.
             if !contacts.values.contains(where: { $0.control == id }) {
                 if !ordinaryLatchedControls.insert(id).inserted {
                     ordinaryLatchedControls.remove(id); next.suppressToggle = true
                 }
+                requestFocusClick(id, at: time)
             }
         } else if usesHoldToggle(id) {
             if ordinaryLatchedControls.remove(id) != nil { suppressPendingHolds(for: id); next.suppressToggle = true }
@@ -973,33 +1011,38 @@ public struct ProfileInputEngine: Sendable {
         contacts[contact] = next
         if !control.macroModeEnabled { noteAcceptedControl(id) }
     }
-    /// A double tap must be consecutive on one surface. Only accepted new entries
+    /// Repeat taps must be consecutive on one surface. Only accepted new entries
     /// call this; moves and rejected competing touches leave the pending tap alone.
     private mutating func noteAcceptedControl(_ id: UUID) {
-        firstTapEnds = firstTapEnds.filter { $0.key == id }
+        buttons.noteAcceptedControl(id)
+        tapSequences = tapSequences.filter { $0.key == id }
         for contact in contacts.keys where contacts[contact]?.control != id {
             contacts[contact]?.tapBeganAt = nil
-            contacts[contact]?.repeatTapCandidate = false
+            contacts[contact]?.precedingTaps = 0
         }
     }
-    /// Two intentional quick DOWN/UP pairs arm repeat. Sliding and a long second touch
-    /// cannot be mistaken for a double tap; cancellation never calls this path.
-    private mutating func finishDoubleTapContact(_ contact: Int, at time: TimeInterval) {
+    /// Count only completed quick taps. A hold on any tap has priority and
+    /// sliding into the button cannot start or continue a sequence.
+    private mutating func finishRepeatTapContact(_ contact: Int, at time: TimeInterval) {
         guard let source = contacts[contact], let id = source.control,
-              let control = controls[id], control.doubleTapRepeatEnabled else { return }
+              let control = controls[id], control.usesTapRepeat else { return }
         contacts[contact]?.holdDeadline = nil
         guard !source.suppressToggle, !latchedControls.contains(id),
               !contacts.contains(where: { $0.key != contact && $0.value.control == id }) else { return }
         if let due = source.holdDeadline, deadlineReached(due, at: time) {
-            ordinaryLatchedControls.insert(id); firstTapEnds[id] = nil; return
+            ordinaryLatchedControls.insert(id); tapSequences[id] = nil; return
         }
-        guard let start = source.tapBeganAt, time - start <= 0.25 else { firstTapEnds[id] = nil; return }
-        if source.repeatTapCandidate {
-            firstTapEnds[id] = nil; repeatLatchedControls.insert(id)
-            // End the second manual press before the first repeated press. Starting the
+        guard let start = source.tapBeganAt, GestureDeadline.reached(time, at: start + 0.250) else {
+            tapSequences[id] = nil
+            return
+        }
+        let count = source.precedingTaps + 1
+        if count == control.repeatGesture.rawValue {
+            tapSequences[id] = nil; repeatLatchedControls.insert(id)
+            // End the last manual press before the first repeated press. Starting the
             // cycle in its OFF half guarantees a real gap even if the finger lifts late.
             stopRun(id, at: time); modifiedButtons.cancel(id)
-        } else { firstTapEnds[id] = time }
+        } else { tapSequences[id] = TapSequence(count: count, endedAt: time) }
     }
     @discardableResult
     private mutating func startMacro(_ id: UUID, at time: TimeInterval) -> Bool {
@@ -1034,6 +1077,7 @@ public struct ProfileInputEngine: Sendable {
     }
     private mutating func advance(to time: TimeInterval, skipping: Set<UUID> = []) throws {
         try validateTime(time); lastTime = time
+        focusClicks.advance(at: time)
         modifiedButtons.advance(to: time); modifiedStages.advance(to: time)
         for (token, deadline) in buttonAccessibility where deadlineReached(deadline, at: time) {
             buttons.end(contact: token, time: deadline, cancelled: false); buttonAccessibility[token] = nil
@@ -1052,7 +1096,7 @@ public struct ProfileInputEngine: Sendable {
                 matured[id] = min(matured[id] ?? deadline, deadline)
             }
         }
-        for id in matured.keys { ordinaryLatchedControls.insert(id); firstTapEnds[id] = nil; suppressPendingHolds(for: id) }
+        for id in matured.keys { ordinaryLatchedControls.insert(id); tapSequences[id] = nil; suppressPendingHolds(for: id) }
         reconcileFixedStickClaims(at: time)
         synchronizeRuns(at: time, startingAt: matured)
         advanceRuns(to: time, skipping: skipping)
@@ -1065,11 +1109,12 @@ public struct ProfileInputEngine: Sendable {
         }
     }
     private func activeButtonIDs() -> Set<UUID> {
-        var active = latchedControls.union(accessibilityDeadlines.keys)
+        // The Focus latch tracks the last requested mode, not a sustained USB press.
+        var active = latchedControls.union(accessibilityDeadlines.keys).subtracting(focusToggleIDs)
         for contact in contacts.values {
             if let id = contact.control, let control = controls[id], control.kind == .button,
-               !control.autoTapEnabled, !usesHoldToggle(id), !usesGlobalHold(id),
-               !(control.doubleTapRepeatEnabled && contact.suppressToggle) { active.insert(id) }
+               !control.autoTapEnabled, !usesHoldToggle(id), !usesImmediateToggle(id),
+               !(control.usesTapRepeat && contact.suppressToggle) { active.insert(id) }
         }
         return active.filter { controls[$0]?.kind == .button && controls[$0]?.isLocalAction == false && controls[$0]?.isAdvancedButton == false && controls[$0]?.macroModeEnabled == false }
     }
@@ -1079,7 +1124,7 @@ public struct ProfileInputEngine: Sendable {
         for id in desired where runs[id] == nil {
             guard let control = controls[id], let program = programs[id] else { continue }
             let mode: RunMode = control.autoTapEnabled || repeatLatchedControls.contains(id) ? .autoTap :
-                profile.turboEnabled && !control.doubleTapRepeatEnabled && !program.containsLegacyWaitOrPulse ? .turbo :
+                profile.turboEnabled && !control.usesTapRepeat && !control.tapToHoldEnabled && !program.containsLegacyWaitOrPulse ? .turbo :
                 latchedControls.contains(id) ? .latched : .ordinary
             var offset = 0.0, steps: [TimedStep] = []
             let legacySteps = program.hasModifiers ? [] : program.steps
@@ -1458,7 +1503,7 @@ public struct ProfileInputEngine: Sendable {
         for contact in contacts.values {
             guard let id = contact.control, let control = controls[id] else { continue }
             if contact.ownsStick { positions[id] = contact.travel.clampedPosition; active.insert(id) }
-            else if control.kind == .recenter || (control.kind == .button && !control.autoTapEnabled && !usesHoldToggle(id) && !usesGlobalHold(id) && !(control.doubleTapRepeatEnabled && contact.suppressToggle)) { active.insert(id) }
+            else if control.kind == .recenter || (control.kind == .button && !control.autoTapEnabled && !usesHoldToggle(id) && !usesImmediateToggle(id) && !(control.usesTapRepeat && contact.suppressToggle)) { active.insert(id) }
         }
         active.formUnion(retainedSticks.keys)
         active.formUnion(touchpads.active)
@@ -1501,8 +1546,13 @@ public struct ProfileInputEngine: Sendable {
             if response != .zero { producing.insert(id) }
         }
         for (id, analog) in buttons.analogs {
-            if analog.channel == .leftStick { output.leftStick = analog.position; leftAllowsCameraFollow = controls[id]?.excludeFromCameraFollow != true } else { output.rightStick = analog.position }
-            positions[id] = analog.position
+            let position = analog.channel == .rightStick && buttons.isDirectAim(id)
+                ? analog.position.boostingAimStart(aimStartBoostPercent) : analog.position
+            if analog.channel == .leftStick {
+                output.leftStick = position
+                leftAllowsCameraFollow = controls[id]?.excludeFromCameraFollow != true
+            } else { output.rightStick = position }
+            positions[id] = position
             if analog.retained { active.insert(id) }
         }
         for (id, analog) in touchAims.analogs {
@@ -1515,7 +1565,10 @@ public struct ProfileInputEngine: Sendable {
                 if analog.channel == .leftStick {
                     output.leftStick = analog.position
                     leftAllowsCameraFollow = !movementLayer || !ring.geometry.config.movement.excludeFromCameraFollow
-                } else { output.rightStick = analog.position }
+                } else {
+                    output.rightStick = movementLayer ? analog.position
+                        : analog.position.boostingAimStart(aimStartBoostPercent)
+                }
                 if analog.position != .zero { producing.insert(id) }
             }
         }
@@ -1542,6 +1595,16 @@ public struct ProfileInputEngine: Sendable {
         }
         producing.formUnion(touchpads.leftOwners)
         if actions.contains(.leftTrigger) { left = 1 }; if actions.contains(.rightTrigger) { right = 1 }
+        if focusClicks.isSeparating {
+            // Make a clean rising edge even with Run LS or RS click latched.
+            // Leave both independent latches and all analog motion intact.
+            actions.remove(.leftStickClick)
+            actions.remove(.rightStickClick)
+        } else if let owner = focusClicks.pressing {
+            actions.insert(.leftStickClick)
+            actions.insert(.rightStickClick)
+            producing.insert(owner)
+        }
         output.buttons = Set(actions.compactMap(\.padButton))
         if left > 0 { output.buttons.insert(.leftTrigger) }; if right > 0 { output.buttons.insert(.rightTrigger) }
         let x = (actions.contains(.dpadRight) ? 1 : 0) - (actions.contains(.dpadLeft) ? 1 : 0)
@@ -1728,5 +1791,58 @@ public extension ProfileInputEngine {
     }
     mutating func clearFloatingRingIssue(zoneID: UUID, sessionID: UUID) {
         guard rings[zoneID]?.sessionID == sessionID else { return }; rings[zoneID]?.clearIssue()
+    }
+}
+
+/// GTA toggles Focus on a new simultaneous LS+RS press in both directions.
+/// Start each phase from its actual output time so a late timer cannot swallow
+/// an entire click or the release between two quick taps.
+private struct StandaloneFocusClicks: Sendable {
+    private(set) var pressing: UUID?
+    private var releaseAt: TimeInterval?
+    private var resumeAt: TimeInterval?
+    private var waiting: [UUID] = []
+
+    var isSeparating: Bool { pressing == nil && !waiting.isEmpty }
+    var nextDeadline: TimeInterval? { releaseAt ?? (isSeparating ? resumeAt : nil) }
+
+    mutating func request(_ id: UUID, at time: TimeInterval, alreadyDown: Bool) {
+        if pressing == nil && waiting.isEmpty {
+            if alreadyDown { resumeAt = time + 0.100 }
+            if resumeAt.map({ GestureDeadline.reached($0, at: time) }) ?? true {
+                start(id, at: time)
+                return
+            }
+        }
+        // Two additional toggles cancel each other. Bound the backlog during
+        // very rapid taps while preserving the final requested state.
+        if waiting.count == 2 { waiting.removeAll() }
+        waiting.append(id)
+    }
+
+    private mutating func start(_ id: UUID, at time: TimeInterval) {
+        pressing = id
+        releaseAt = time + 0.150
+        resumeAt = nil
+    }
+
+    mutating func advance(at time: TimeInterval) {
+        if let releaseAt, GestureDeadline.reached(releaseAt, at: time) {
+            pressing = nil
+            self.releaseAt = nil
+            resumeAt = time + 0.100
+        } else if isSeparating, let resumeAt, GestureDeadline.reached(resumeAt, at: time) {
+            let id = waiting.removeFirst()
+            start(id, at: time)
+        }
+    }
+
+    mutating func cancel(_ ids: Set<UUID>) {
+        waiting.removeAll(where: ids.contains)
+        if let pressing, ids.contains(pressing) {
+            self.pressing = nil
+            resumeAt = releaseAt
+            releaseAt = nil
+        }
     }
 }

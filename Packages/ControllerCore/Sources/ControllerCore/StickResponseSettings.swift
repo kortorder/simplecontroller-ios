@@ -143,3 +143,20 @@ public struct ExtendedBoostSettings: Codable, Equatable, Sendable {
         try values.encode(Dictionary(uniqueKeysWithValues: directions.map { ($0.key.rawValue, $0.value) }), forKey: .directions)
     }
 }
+
+extension StickPosition {
+    /// Ease in instead of jumping to a minimum value on the first hint of touch noise.
+    /// Fade the boost back out by 40% throw. Capping at 20% keeps the curve
+    /// monotone (maximum downward slope of the added term is 2 * 0.20 / 0.40).
+    /// This has no time component and operates on the original vector every frame.
+    func boostingAimStart(_ percent: Int) -> StickPosition {
+        guard percent > 0 else { return self }
+        let magnitude = hypot(x, y)
+        guard magnitude > 0, magnitude < 0.40 else { return self }
+        let rise = min(1, magnitude / 0.025)
+        let fade = 1 - magnitude / 0.40
+        let strength = Double(min(20, percent)) / 100
+        let gain = 1 + strength * (rise / magnitude) * (2 - rise) * fade * fade
+        return .init(x: x * gain, y: y * gain)
+    }
+}

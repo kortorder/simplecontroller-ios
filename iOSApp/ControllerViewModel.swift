@@ -51,6 +51,52 @@ final class ControllerViewModel: ObservableObject {
     private let defaults: UserDefaults
     private let automaticConnectionStorageURL: URL?
     private let transport: any BridgeTransporting
+    private let picoDiscovery: any PicoDiscovering
+    private var pairedPico: String?
+    private var previousBridge: String?
+    @Published var picoIDDraft: String
+    private var enabledForSession: Bool
+    @Published var autoPicoEnabled: Bool
+    @Published private(set) var findingPico = false
+    private var discoveredHost: String?
+    private var discoveryVerified: Bool
+    private var lookupStart: TimeInterval?
+    private static let autoKey = "bridge.autoPicoEnabled"
+    private static let idKey = "bridge.autoPicoID"
+    private static let verifiedIDKey = "bridge.autoPicoVerifiedID"
+    var offersPicoDiscovery: Bool {
+        bridgeProtocol == .scx2 && UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)) == 42736
+    }
+    private var wantsPicoDiscovery: Bool { offersPicoDiscovery && autoPicoEnabled }
+    private var draftPico: String? {
+        let raw = picoIDDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.utf8.count <= 17, raw.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+        let id = raw.uppercased()
+        if id.utf8.count == 12 { return Self.validID(id) }
+        let pairs = id.split(separator: id.contains(":") ? ":" : "-", omittingEmptySubsequences: false)
+        guard pairs.count == 6, pairs.allSatisfy({ $0.utf8.count == 2 }) else { return nil }
+        return Self.validID(pairs.joined())
+    }
+    var invalidPicoDraft: Bool { wantsPicoDiscovery && draftPico == nil }
+    var hasConnectionAddress: Bool { wantsPicoDiscovery ? draftPico != nil : !settingsHost.isEmpty }
+
+    func discardPicoDraft() {
+        picoIDDraft = pairedPico ?? ""
+        autoPicoEnabled = enabledForSession
+    }
+
+    nonisolated private static func validID(_ raw: String?) -> String? {
+        guard let raw, raw.utf8.count == 12,
+              raw.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }),
+              raw != "000000000000", let first = UInt8(raw.prefix(2), radix: 16), first & 1 == 0 else { return nil }
+        return raw
+    }
+    private static func validLANHost(_ raw: String) -> Bool {
+        guard let ip = IPv4Address(raw) else { return false }
+        let bytes = Array(ip.rawValue)
+        return bytes[0] != 0 && bytes[0] != 127 && bytes[0] < 224 &&
+            !(bytes[0] == 169 && bytes[1] == 254)
+    }
     private let clock: () -> TimeInterval
     private let wallClock: () -> TimeInterval
     private let resumeClock: () -> TimeInterval
@@ -78,11 +124,19 @@ final class ControllerViewModel: ObservableObject {
         var protocolVersion: BridgeProtocolVersion
         var pressure: Bool
         var triggerMode: BridgeTriggerMode? = nil
+        // A first-time Bonjour pairing has no IPv4 address until its neutral ACK.
+        // Never substitute a guessed address or use this as a transport host.
+        var pendingPicoID: String? = nil
         var resolvedTriggerMode: BridgeTriggerMode { triggerMode ?? (pressure ? .adjustable : .off) }
         var valid: Bool {
+            guard port > 0, pressure == (resolvedTriggerMode == .adjustable),
+                  protocolVersion == .scx2 || resolvedTriggerMode == .off else { return false }
+            if let pendingPicoID {
+                return host.isEmpty && protocolVersion == .scx2 && port == 42736 &&
+                    ControllerViewModel.validID(pendingPicoID) != nil
+            }
             guard let address = IPv4Address(host), let first = address.rawValue.first else { return false }
-            return first > 0 && first < 224 && port > 0 && pressure == (resolvedTriggerMode == .adjustable) &&
-                (protocolVersion == .scx2 || resolvedTriggerMode == .off)
+            return first > 0 && first < 224
         }
     }
     // Legacy short-lived intent is still written for compatible older builds,
@@ -125,13 +179,29 @@ final class ControllerViewModel: ObservableObject {
          resumeClock: (() -> TimeInterval)? = nil,
          automaticTimer: Bool = true,
          persistSettings: Bool = true,
-         automaticConnectionStorageURL: URL? = nil) {
+         automaticConnectionStorageURL: URL? = nil,
+         discovery: (any PicoDiscovering)? = nil,
+         initialPico: String? = nil, legacyBridge: String? = nil) {
         self.defaults = defaults
         self.automaticConnectionStorageURL = automaticConnectionStorageURL ?? (defaults === UserDefaults.standard
             ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("SimpleController", isDirectory: true).appendingPathComponent("automatic-connection.json")
             : nil)
         self.transport = transport ?? UDPBridgeTransport()
+        self.picoDiscovery = discovery ?? BonjourPicoDiscovery()
+        // A private installation can seed one Wi-Fi station ID at build time.
+        // An unpaired installation keeps the existing manual connection path.
+        let seededID = initialPico ?? (Bundle.main.object(forInfoDictionaryKey: "SCPairedPico") as? String)
+        let seed = Self.validID(seededID)
+        let identifier = Self.validID(defaults.string(forKey: Self.idKey)) ?? seed
+        self.pairedPico = identifier
+        self.picoIDDraft = identifier ?? ""
+        let oldAddress = legacyBridge ?? (Bundle.main.object(forInfoDictionaryKey: "SCPreviousBridge") as? String)
+        self.previousBridge = identifier == seed && Self.validLANHost(oldAddress ?? "") ? oldAddress : nil
+        let enabled = identifier != nil && (defaults.object(forKey: Self.autoKey) as? Bool ?? true)
+        self.autoPicoEnabled = enabled
+        self.enabledForSession = enabled
+        self.discoveryVerified = identifier != nil && identifier == defaults.string(forKey: Self.verifiedIDKey)
         self.clock = clock
         self.wallClock = wallClock
         self.resumeClock = resumeClock ?? { ControllerViewModel.continuousTime() }
@@ -189,6 +259,7 @@ final class ControllerViewModel: ObservableObject {
 
     var statusTitle: String {
         if isEditingLayout { return "Editing layout • controls paused" }
+        if findingPico { return "Finding your Pico…" }
         if mode == .practice { return "Practice • nothing is sent" }
         switch phase {
         case .idle where usesPCReceiver: return "Computer not connected"
@@ -203,6 +274,7 @@ final class ControllerViewModel: ObservableObject {
 
     var statusDetail: String {
         if let automaticConnectionIssue { return automaticConnectionIssue }
+        if findingPico { return "Looking up your phone Pico on local Wi-Fi. Controls stay released until it replies." }
         if isEditingLayout { return "Drag to move. Hold a control to change its behavior. Rotate to arrange the other orientation, then tap Save." }
         if mode == .practice { return "Try the touch controls here. Nothing is sent to a PC or console." }
         if usesPCReceiver {
@@ -313,7 +385,8 @@ final class ControllerViewModel: ObservableObject {
             if phase == .connecting || nextRetry != nil {
                 clearLocalInput() // The existing attempt contains neutral only; don't extend it.
             } else if foreground, endpoint != nil {
-                startAttempt(automatic: true)
+                // Re-arm immediately on an already healthy address after a page change.
+                startAttempt(automatic: true, reuseLiveAddress: isReady)
             } else { clearLocalInput() }
             return
         }
@@ -464,12 +537,46 @@ final class ControllerViewModel: ObservableObject {
         layoutMessage = "Default layout restored."
     }
 
+    // Use a valid stored endpoint to start the SCX2 state machine even
+    // if a previous manual edit left an empty address. Automatic mode still
+    // resolves the paired board before opening a transport.
+    var settingsHost: String {
+        let draft = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard wantsPicoDiscovery else { return draft }
+        guard let id = draftPico, id == pairedPico else { return "" }
+        if Self.validLANHost(draft) { return draft }
+        if let saved = rememberedEndpoint, saved.protocolVersion == .scx2, saved.port == 42736 { return saved.host }
+        return previousBridge ?? ""
+    }
     private func settingsEndpoint() -> Endpoint? {
-        guard let port = UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        let value = Endpoint(host: host.trimmingCharacters(in: .whitespacesAndNewlines), port: port,
+        guard !invalidPicoDraft, let port = UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let address = settingsHost
+        var value = Endpoint(host: address, port: port,
                              protocolVersion: bridgeProtocol, pressure: bridgeProtocol == .scx2 && bridgeTriggerPressureEnabled,
                              triggerMode: bridgeProtocol == .scx2 && (bridgeTriggerMode == .usbButtons || bridgeTriggerMode == .cronusZen) ? bridgeTriggerMode : nil)
+        if wantsPicoDiscovery && address.isEmpty { value.pendingPicoID = draftPico }
         return value.valid ? value : nil
+    }
+    @discardableResult
+    private func applyDiscoverySetting() -> Bool {
+        guard offersPicoDiscovery, !invalidPicoDraft else { return false }
+        // Only an explicit save/connect can replace the paired device. The other
+        // protocols and the manual path never commit a hidden ID field.
+        let selected = autoPicoEnabled ? draftPico : pairedPico
+        let changed = pairedPico != selected || enabledForSession != autoPicoEnabled
+        if pairedPico != selected {
+            previousBridge = nil
+            discoveryVerified = false
+            pairedPico = selected
+            if persistSettings { defaults.removeObject(forKey: Self.verifiedIDKey) }
+        }
+        enabledForSession = autoPicoEnabled
+        if persistSettings, let selected {
+            defaults.set(selected, forKey: Self.idKey)
+            defaults.set(enabledForSession, forKey: Self.autoKey)
+        }
+        discardPicoDraft()
+        return changed
     }
     private func persistConnectionSettings() {
         guard persistSettings else { return }
@@ -480,10 +587,12 @@ final class ControllerViewModel: ObservableObject {
         if triggerModeExplicitlySelected { defaults.set(bridgeTriggerMode.rawValue, forKey: "bridge.triggerMode") }
     }
     func saveSettings() {
-        host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !invalidPicoDraft else { return }
         portText = portText.trimmingCharacters(in: .whitespacesAndNewlines)
-        persistConnectionSettings()
         let savedTarget = settingsEndpoint()
+        host = settingsHost
+        let changedDiscovery = applyDiscoverySetting()
+        persistConnectionSettings()
         invalidAutomaticSettings = savedTarget == nil
         if let savedTarget { rememberedEndpoint = savedTarget }
         persistAutomaticConnection()
@@ -495,7 +604,7 @@ final class ControllerViewModel: ObservableObject {
             ensureHeartbeat()
             return
         }
-        guard target != endpoint else { return }
+        guard changedDiscovery || target != endpoint else { return }
         endpoint = target; writeConnectionIntent(force: true)
         if foreground { startAttempt(automatic: true) }
     }
@@ -529,11 +638,16 @@ final class ControllerViewModel: ObservableObject {
 
     func connect() {
         guard mode == .bridge, foreground, !isEditingLayout, !isConfiguringControl else { return }
+        guard !invalidPicoDraft else {
+            stop(reason: "Check your phone Pico’s Wi-Fi ID in Bridge settings or turn off automatic discovery to use an IPv4 address.")
+            return
+        }
         guard let target = settingsEndpoint() else {
             stop(reason: "Open Bridge menu → Bridge settings. Enter the receiver’s IPv4 address and a port from 1 to 65535, then tap Save and connect.")
             return
         }
         host = target.host; portText = String(target.port)
+        applyDiscoverySetting()
         persistConnectionSettings()
         practiceSelected = false; invalidAutomaticSettings = false; rememberedEndpoint = target
         persistAutomaticConnection()
@@ -543,10 +657,43 @@ final class ControllerViewModel: ObservableObject {
         startAttempt(automatic: automatic)
     }
 
-    private func startAttempt(automatic: Bool) {
+    private func startAttempt(automatic: Bool, reuseLiveAddress: Bool = false) {
         guard connectionRequested, foreground, let endpoint, endpoint.valid else { return }
         nextRetry = nil
         closeSession()
+        if let pending = endpoint.pendingPicoID, !enabledForSession || pending != pairedPico {
+            stop(reason: "Confirm your phone Pico’s Wi-Fi ID in Bridge settings.")
+            return
+        }
+        if (!reuseLiveAddress || endpoint.pendingPicoID != nil), enabledForSession, let id = pairedPico,
+           endpoint.protocolVersion == .scx2, endpoint.port == 42736 {
+            phase = .connecting
+            findingPico = true
+            lookupStart = now
+            let generation = connectionGeneration
+            ensureHeartbeat()
+            picoDiscovery.find(id: id) { [weak self] result in
+                guard let self, self.connectionGeneration == generation, self.findingPico,
+                      self.connectionRequested, self.foreground, self.endpoint == endpoint else { return }
+                self.findingPico = false
+                self.lookupStart = nil
+                if let result, Self.validLANHost(result) {
+                    // The resolved address is provisional until a neutral USB ACK.
+                    self.discoveredHost = result
+                    self.openAttempt(endpoint, host: result, automatic: automatic)
+                } else if result == nil, !self.discoveryVerified, endpoint.host == self.previousBridge,
+                          self.picoDiscovery.permitsLegacyHost(endpoint.host) {
+                    // One-time migration compatibility for the old, pre-Bonjour image.
+                    self.openAttempt(endpoint, host: endpoint.host, automatic: automatic)
+                } else {
+                    self.pauseAfterFailure(reason: "Waiting for your phone Pico. Check its power, Wi-Fi and Local Network access.")
+                }
+            }
+            return
+        }
+        openAttempt(endpoint, host: endpoint.host, automatic: automatic)
+    }
+    private func openAttempt(_ endpoint: Endpoint, host: String, automatic: Bool) {
         if endpoint.protocolVersion == .scx2 {
             scx2 = SCX2ClientMachine(revision: endpoint.resolvedTriggerMode.revision, at: now,
                                      waitForAvailability: automatic)
@@ -559,7 +706,7 @@ final class ControllerViewModel: ObservableObject {
         installTransportCallbacks()
         ensureHeartbeat()
         writeConnectionIntent(force: false)
-        transport.open(host: endpoint.host, port: endpoint.port)
+        transport.open(host: host, port: endpoint.port)
     }
     private func installTransportCallbacks() {
         let generation = connectionGeneration
@@ -602,6 +749,10 @@ final class ControllerViewModel: ObservableObject {
             }
         }
         connectionGeneration += 1
+        findingPico = false
+        lookupStart = nil
+        discoveredHost = nil
+        picoDiscovery.cancel()
         session = nil; scx2 = nil; windowsPC = nil; socketReady = false
         clearLocalInput()
         transport.close(afterSending: finalPacket)
@@ -675,7 +826,24 @@ final class ControllerViewModel: ObservableObject {
     }
 
     private func rememberSuccessfulConnection() {
-        guard let endpoint, endpoint.valid else { return }
+        guard var endpoint, endpoint.valid else { return }
+        if let resolved = discoveredHost, let id = pairedPico, enabledForSession,
+           endpoint.protocolVersion == .scx2, endpoint.port == 42736 {
+            discoveredHost = nil
+            // Leave in-progress settings edits alone. The verified address
+            // belongs to the live connection, not to an unsaved PC draft.
+            if host == endpoint.host && bridgeProtocol == .scx2 && portText == "42736" { host = resolved }
+            endpoint.host = resolved
+            endpoint.pendingPicoID = nil
+            self.endpoint = endpoint
+            discoveryVerified = true
+            if persistSettings {
+                defaults.set(resolved, forKey: "bridge.host")
+                defaults.set(id, forKey: Self.idKey)
+                defaults.set(id, forKey: Self.verifiedIDKey)
+            }
+            writeConnectionIntent(force: true)
+        }
         rememberedEndpoint = endpoint
         practiceSelected = false; invalidAutomaticSettings = false
         persistAutomaticConnection()
@@ -755,6 +923,10 @@ final class ControllerViewModel: ObservableObject {
     func tick() {
         guard foreground else { return }
         writeConnectionIntent(force: false)
+        if let lookupStart {
+            if now - lookupStart > 4 { pauseAfterFailure(reason: "Your Pico did not answer on Wi-Fi.") }
+            return
+        }
         if let retry = nextRetry {
             if now >= retry { startAttempt(automatic: true) }
             return

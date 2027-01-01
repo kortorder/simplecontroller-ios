@@ -17,8 +17,10 @@ final class ControllerProfileLibraryCapacityTests: XCTestCase {
         let original = #"{"activeProfileID":"11111111-1111-1111-1111-111111111111","androidSources":[],"profiles":[{"androidSources":[],"controls":[],"globalHoldEnabled":false,"homePageID":"11111111-1111-1111-1111-111111111111","id":"11111111-1111-1111-1111-111111111111","landscape":[],"name":"Saved profile","pages":[{"controlIDs":[],"floatingButtonZones":[],"floatingRingZones":[],"id":"11111111-1111-1111-1111-111111111111","name":"Main"}],"portrait":[],"swipeMode":"off","turboEnabled":false,"turboIntervalMilliseconds":16}],"settingsPresets":{"entries":[],"version":1},"version":22}"#
         let bytes = Data(original.utf8)
         let encoded = try ControllerProfileLibraryCodec.encode(library)
+        let version24Bytes = Data(original.replacingOccurrences(of: "\"version\":22", with: "\"version\":24").utf8)
+        XCTAssertEqual(encoded, version24Bytes) // Exact legacy bytes, including the compatible wire version.
         var current = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        XCTAssertEqual(current["version"] as? Int, ControllerProfileLibrary.currentVersion)
+        XCTAssertEqual(current["version"] as? Int, 24) // No opt-in latch mode: retain the version-24 wire format.
         // Format 23 deliberately identifies the new optional button behaviors. Every
         // pre-existing field in this legacy fixture must remain byte-for-byte canonical.
         current["version"] = 22

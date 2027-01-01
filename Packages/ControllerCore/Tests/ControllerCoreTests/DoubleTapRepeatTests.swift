@@ -269,3 +269,146 @@ final class DoubleTapRepeatTests: XCTestCase {
         XCTAssertFalse(e.latchedControls.contains(b.id)); XCTAssertTrue(e.state.isNeutral)
     }
 }
+
+extension DoubleTapRepeatTests {
+    private func tripleButton() -> ProfileControl {
+        var c = button()
+        c.repeatGesture = .tripleTap
+        c.buttonBehavior.holdMilliseconds = 1000
+        return c
+    }
+
+    func testTripleModeSendsTwoManualPressesAndRepeatsOnlyAfterThirdLift() throws {
+        let c = tripleButton()
+        var e = try ProfileInputEngine(profile: profile([c], turbo: true, globalHold: true))
+        for i in 0..<3 {
+            let t = Double(i) * 0.15
+            try e.begin(contact: i, control: c.id, at: t)
+            XCTAssertEqual(e.state.buttons, [.a])
+            XCTAssertTrue(e.latchedControls.isEmpty)
+            try e.end(contact: i, at: t + 0.05)
+            XCTAssertTrue(e.state.isNeutral)
+            XCTAssertEqual(e.latchedControls.contains(c.id), i == 2)
+            if i < 2 { XCTAssertNil(e.nextDeadline) }
+        }
+        XCTAssertEqual(try XCTUnwrap(e.nextDeadline), 0.4, accuracy: 1e-8)
+        for t in [0.4, 0.5, 0.6] {
+            try e.tick(at: t)
+            XCTAssertEqual(e.state.buttons, [.a])
+            try e.tick(at: t + 0.05)
+            XCTAssertTrue(e.state.isNeutral)
+        }
+        try tap(&e, c, at: 0.72)
+        XCTAssertTrue(e.latchedControls.isEmpty)
+        XCTAssertTrue(e.state.isNeutral)
+        XCTAssertNil(e.nextDeadline)
+        try twoTaps(&e, c, start: 0.8)
+        XCTAssertTrue(e.latchedControls.isEmpty)
+    }
+
+    private func twoTaps(_ e: inout ProfileInputEngine, _ b: ProfileControl, start: Double) throws {
+        try tap(&e, b, at: start)
+        try tap(&e, b, at: start + 0.15, contact: 2)
+    }
+
+    func testOneSecondLockWinsOnAnyTapAndSingleTapUnlocks() throws {
+        let c = tripleButton()
+        for previous in 0...2 {
+            for late in [true, false] {
+                var e = try ProfileInputEngine(profile: profile([c]))
+                for i in 0..<previous { try tap(&e, c, at: Double(i) * 0.15) }
+                let start = Double(previous) * 0.15
+                try e.begin(contact: 5, control: c.id, at: start)
+                for elapsed in [0.5, 0.999] {
+                    try e.tick(at: start + elapsed)
+                    XCTAssertEqual(e.state.buttons, [.a])
+                    XCTAssertTrue(e.latchedControls.isEmpty)
+                }
+                if !late { try e.tick(at: start + 1) }
+                try e.end(contact: 5, at: start + 1)
+                try e.tick(at: start + 2)
+                XCTAssertEqual(e.state.buttons, [.a])
+                XCTAssertEqual(e.latchedControls, [c.id])
+                XCTAssertNil(e.nextDeadline)
+                try tap(&e, c, at: start + 3)
+                XCTAssertTrue(e.state.isNeutral)
+                XCTAssertTrue(e.latchedControls.isEmpty)
+            }
+        }
+    }
+
+    func testInterruptedTripleRequiresNewSequence() throws {
+        let c = tripleButton(), other = ProfileControl(actions: [.b])
+        for cause in ["timeout", "reset", "scoped", "other", "cancel", "overlong", "slide"] {
+            var e = try ProfileInputEngine(profile: profile([c,other]))
+            try repeatOn(&e, c)
+            var next = 0.35
+            switch cause {
+            case "timeout": next = 0.501
+            case "reset": e.releaseAll()
+            case "scoped": e.releaseControls([c.id])
+            case "other": try tap(&e, other, at: 0.23)
+            case "cancel":
+                try e.begin(contact: 3, control: c.id, at: 0.22)
+                try e.cancel(contact: 3, at: 0.25)
+            case "overlong":
+                try e.begin(contact: 3, control: c.id, at: 0.22)
+                try e.end(contact: 3, at: 0.471)
+                next = 0.5
+            default:
+                try e.begin(contact: 3, control: other.id, at: 0.22)
+                XCTAssertTrue(try e.handoff(contact: 3, to: c.id, at: 0.27))
+                try e.end(contact: 3, at: 0.3)
+            }
+            try twoTaps(&e, c, start: next)
+            XCTAssertTrue(e.latchedControls.isEmpty, cause)
+            try tap(&e, c, at: next + 0.3)
+            XCTAssertEqual(e.latchedControls, [c.id], cause)
+            e.releaseAll()
+            try e.tick(at: 5)
+            XCTAssertTrue(e.state.isNeutral)
+            XCTAssertNil(e.nextDeadline)
+        }
+    }
+
+    func testQuickTapBoundariesAndDifferentTapCountsAreIndependent() throws {
+        let c = tripleButton(), d = button()
+        var e = try ProfileInputEngine(profile: profile([c, d]))
+        for t in [80000.0, 80000.55, 80001.10] {
+            try e.begin(contact: 1, control: c.id, at: t)
+            try e.end(contact: 1, at: t + 0.25)
+        }
+        XCTAssertEqual(e.latchedControls, [c.id])
+        try tap(&e, d, at: 80002)
+        try tap(&e, d, at: 80002.13)
+        XCTAssertEqual(e.latchedControls, [c.id, d.id])
+        try tap(&e, c, at: 80003)
+        XCTAssertEqual(e.latchedControls, [d.id])
+    }
+
+    func testTripleTapRoundTripAndFormatProtection() throws {
+        let c = tripleButton(), double = button()
+        let p = try profile([c, double])
+        let library = try ControllerProfileLibrary(activeProfileID: p.id, profiles: [p])
+        let encoded = try ControllerProfileLibraryCodec.encode(library)
+        XCTAssertEqual(try ControllerProfileLibraryCodec.decode(encoded), library)
+        var doc = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(doc["version"] as? Int, 29)
+        doc["version"] = 28
+        XCTAssertThrowsError(try ControllerProfileLibraryCodec.decode(JSONSerialization.data(withJSONObject: doc)))
+        var single = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
+        XCTAssertEqual(single["tripleTapRepeatEnabled"] as? Bool, true)
+        XCTAssertNil(single["doubleTapRepeatEnabled"])
+        single["doubleTapRepeatEnabled"] = true
+        XCTAssertThrowsError(try JSONDecoder().decode(ProfileControl.self, from: JSONSerialization.data(withJSONObject: single)))
+        var bad = c
+        bad.tapToHoldEnabled = true
+        XCTAssertThrowsError(try bad.validate())
+        bad = c
+        bad.autoTapEnabled = true
+        XCTAssertThrowsError(try bad.validate())
+        bad = c
+        bad.macroModeEnabled = true
+        XCTAssertThrowsError(try bad.validate())
+    }
+}

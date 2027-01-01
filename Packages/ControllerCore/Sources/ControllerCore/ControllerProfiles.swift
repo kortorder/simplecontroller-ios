@@ -12,6 +12,10 @@ public enum ControllerProfileError: Error, Equatable, Sendable {
     case invalidPageCount, duplicatePages, duplicatePageNames, missingHomePage, unknownPage, invalidPageMembership, invalidNavigation
 }
 
+public enum RepeatGesture: Int, Sendable {
+    case off = 0, doubleTap = 2, tripleTap = 3
+}
+
 public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var name: String
@@ -23,8 +27,18 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
     public var payload: String?
     public var autoTapEnabled: Bool
     public var macroModeEnabled: Bool
-    public var doubleTapRepeatEnabled: Bool
+    /// The first contact latches the action immediately. A second press releases it.
+    public var tapToHoldEnabled: Bool
+    public var repeatGesture: RepeatGesture = .off
+    public var usesTapRepeat: Bool { repeatGesture != .off }
+    /// Compatibility with existing callers which specifically request two taps.
+    public var doubleTapRepeatEnabled: Bool {
+        get { repeatGesture == .doubleTap }
+        set { repeatGesture = newValue ? .doubleTap : .off }
+    }
     public var centerLeftStickBeforePress: Bool
+    /// Opt-in Button Aim activation: hold to latch its payload, double-tap to release.
+    public var holdToLatchAimEnabled: Bool
     public var autoTapIntervalMilliseconds: Int
     public var directionalEnabled: Bool
     public var directionPayloads: [StickDirection: StickDirectionPayloads]
@@ -65,15 +79,18 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
                 mouseSuppressCameraFollow: Bool = false, floatingAction: ProfileFloatingActionBinding? = nil,
                 orientationDimensions: ProfileOrientationDimensions = .init(),
                 stickPlusRepeatIntervalMilliseconds: Int? = nil, stickPlusEdgeRearmHysteresis: Double? = nil, macroModeEnabled: Bool = false,
-                doubleTapRepeatEnabled: Bool = false, centerLeftStickBeforePress: Bool = false) {
+                doubleTapRepeatEnabled: Bool = false, centerLeftStickBeforePress: Bool = false,
+                holdToLatchAimEnabled: Bool = false, tapToHoldEnabled: Bool = false) {
         self.id = id; self.kind = kind; self.actions = actions
         self.name = name ?? (kind == .leftStick ? "Left stick" : kind == .rightStick ? "Right stick" : kind == .recenter ? "Re-center" : kind == .touchpad ? "Touchpad" : kind == .pageButton ? "Page" : kind == .touchAim ? "Touch Aim" : "Button")
         self.diameter = diameter ?? (kind.isStick ? 104 : 44)
         self.buttonBehavior = buttonBehavior; self.stickBehavior = stickBehavior
         self.payload = payload; self.autoTapEnabled = autoTapEnabled
         self.macroModeEnabled = macroModeEnabled
-        self.doubleTapRepeatEnabled = doubleTapRepeatEnabled
+        self.tapToHoldEnabled = tapToHoldEnabled
+        self.repeatGesture = doubleTapRepeatEnabled ? .doubleTap : .off
         self.centerLeftStickBeforePress = centerLeftStickBeforePress
+        self.holdToLatchAimEnabled = holdToLatchAimEnabled
         self.autoTapIntervalMilliseconds = autoTapIntervalMilliseconds
         self.directionalEnabled = directionalEnabled; self.directionPayloads = directionPayloads
         self.touchpadWidth = touchpadWidth; self.touchpadHeight = touchpadHeight; self.touchpadBehavior = touchpadBehavior
@@ -134,6 +151,10 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         var targets = activePrograms.reduce(into: Set<ControllerControlID>()) { $0.formUnion($1.outputTargets) }
         if isTouchAim, let channel = touchAim.aim.output.logicalStick { targets.insert(channel) }
         if buttonAim.enabled {
+            if buttonAim.stickInputMapping == .driveAndBrake {
+                targets.formUnion([.leftTrigger, .rightTrigger])
+                if let nitro = try? advancedButtonProgram(buttonAim.nitroPayload) { targets.formUnion(nitro.outputTargets) }
+            }
             let tunings = [buttonAim.tuning] + (buttonAim.alternate.enabled ? [buttonAim.alternate.tuning] : [])
             for tuning in tunings {
                 if let channel = tuning.output.logicalStick { targets.insert(channel) }
@@ -166,6 +187,53 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
     public func payloadProgram() throws -> ControllerPayloadProgram {
         try ControllerPayloadProgram.parse(isFloatingAction ? "" : payload ?? ControllerPayloadProgram.source(for: actions))
     }
+    /// Only the standalone Focus preset turns a toggle into two distinct clicks.
+    /// Unnamed and custom LS+RS holds keep their existing behavior.
+    public var togglesStandaloneFocus: Bool {
+        guard kind == .button, tapToHoldEnabled,
+              name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "focus",
+              let program = try? payloadProgram(), !program.hasModifiers else { return false }
+        return program.steps.count == 2 && program.steps.contains(.digital(.leftStickClick))
+            && program.steps.contains(.digital(.rightStickClick))
+    }
+
+    /// Identify the held focus chord by its actions, even after a rename or import.
+    /// Scope's timed click, standalone Focus and unrelated macros don't qualify.
+    public var togglesFocusOnTap: Bool {
+        guard holdToLatchAimEnabled, directAimPressure != nil,
+              let program = try? payloadProgram(), !program.hasModifiers else { return false }
+        return program.steps.count == 3 && program.steps.contains(.digital(.leftStickClick))
+            && program.steps.contains(.digital(.rightStickClick))
+    }
+
+    /// The scope preset opens with one delayed RS click. Match its exact
+    /// actions and timing so custom clicks don't start sending extra inputs.
+    public var togglesFocusWhileScoped: Bool {
+        guard holdToLatchAimEnabled, directAimPressure != nil,
+              let p = try? payloadProgram(), p.steps.count == 2,
+              let index = p.steps.firstIndex(of: .digital(.rightStickClick)) else { return false }
+        let timing = p.modifiers[index]
+        return timing.activationDelayMilliseconds == 200 && timing.pressDurationMilliseconds == 200
+            && timing.timing == nil && timing.repeatMilliseconds == nil && timing.holdReleaseMilliseconds == nil
+    }
+
+    /// Only a plain, held LT with right-stick aim can begin before a latch.
+    /// Delays, pulses, release actions and pedal controls keep their own timing.
+    public var directAimPressure: Double? {
+        guard kind == .button, buttonAim.enabled, buttonAim.tuning.output == .rightStick,
+              buttonAim.stickInputMapping == .standard, buttonAim.payloadTiming == .immediate,
+              !buttonAim.alternate.enabled, !buttonDirectional.enabled, !buttonBehavior.holdToggle,
+              let program = try? payloadProgram(), !program.containsLegacyWaitOrPulse else { return nil }
+        var pressure: Double?
+        for (step, modifier) in zip(program.steps, program.modifiers) {
+            if case let .triggerPressure(.left, amount) = step {
+                guard !modifier.isModified, amount > 0 else { return nil }
+                pressure = amount
+            }
+        }
+        return pressure
+    }
+
     public var logicalStick: ControllerControlID? {
         kind == .leftStick ? .leftStick : kind == .rightStick ? .rightStick : nil
     }
@@ -211,6 +279,13 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
             throw ControllerPayloadError("Touchpad width and height must each be 44 through 1200 points.")
         }
         try buttonDirectional.validate(); try buttonAim.validate()
+        if buttonAim.stickInputMapping == .driveAndBrake {
+            let drive = try payloadProgram()
+            guard kind == .button, !buttonDirectional.enabled, !buttonBehavior.holdToggle,
+                  !holdToLatchAimEnabled, !drive.hasModifiers, drive.steps == [.triggerPressure(.right, 1)] else {
+                throw ControllerPayloadError("Drive + Brake needs a full RT press with Hold, Directional and timed actions off.")
+            }
+        }
         guard kind == .button || (!buttonDirectional.enabled && !buttonAim.enabled) else { throw ControllerPayloadError("Directional buttons and Button Aim are available on buttons only.") }
         for size in [controlWidth, controlHeight].compactMap({ $0 }) {
             guard size.isFinite, (minimumDiameter...1200).contains(size) else { throw ControllerProfileError.invalidDiameter }
@@ -232,12 +307,34 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         if isTouchAim && buttonBehavior.holdToggle { throw ControllerPayloadError("Touch Aim owns its stages while touched and cannot use Hold Toggle.") }
         try touchpadBehavior.validate()
         let program = try payloadProgram()
+        if holdToLatchAimEnabled {
+            guard kind == .button, buttonAim.enabled, buttonAim.payloadTiming == .immediate,
+                  !buttonAim.alternate.enabled, !buttonDirectional.enabled, !buttonBehavior.holdToggle,
+                  !autoTapEnabled, !macroModeEnabled, !usesTapRepeat, !centerLeftStickBeforePress else {
+                throw ControllerPayloadError("Hold to keep aiming needs Button Aim with an immediate held payload. Turn off Hold Toggle, Directional, Alternate, Macro Mode, AutoTap and double-tap repeat.")
+            }
+            try HoldToLatchAimPayload.validate(program)
+        }
         if centerLeftStickBeforePress {
             guard kind == .button, !isLocalAction, !isAdvancedButton else {
                 throw ControllerPayloadError("Center left stick before pressing is available on ordinary or Macro Mode buttons.")
             }
         }
-        if doubleTapRepeatEnabled {
+        if tapToHoldEnabled {
+            guard kind == .button, !isLocalAction, !isAdvancedButton, !buttonBehavior.holdToggle,
+                  !usesTapRepeat, !autoTapEnabled, !macroModeEnabled, !holdToLatchAimEnabled,
+                  !program.hasModifiers, !program.steps.isEmpty,
+                  program.steps.allSatisfy({ step in
+                      switch step {
+                      case .digital, .keyDown, .mouseDown: return true
+                      case let .triggerPressure(_, amount): return amount > 0
+                      default: return false
+                      }
+                  }) else {
+                throw ControllerPayloadError("Tap to toggle needs ordinary button actions without timing, repetition or other hold modes.")
+            }
+        }
+        if usesTapRepeat {
             guard kind == .button, !isLocalAction, !isAdvancedButton, !macroModeEnabled, !autoTapEnabled,
                   !program.hasModifiers, !program.steps.isEmpty,
                   program.steps.allSatisfy({ step in
@@ -247,7 +344,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
                       default: return false
                       }
                   }) else {
-                throw ControllerPayloadError("Double-tap repeat needs ordinary button, keyboard, mouse, or trigger presses without timing modifiers, Macro Mode, Auto-Tap or Button Aim.")
+                throw ControllerPayloadError("Tap repeat needs ordinary button, keyboard, mouse, or trigger presses without timing modifiers, Macro Mode, Auto-Tap or Button Aim.")
             }
         }
         if macroModeEnabled {
@@ -284,7 +381,7 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         guard !extendedBoost.enabled || kind.isStick else { throw ControllerPayloadError("Extended Boost is available on sticks only.") }
     }
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, actions, diameter, buttonBehavior, stickBehavior, payload, autoTapEnabled, autoTapIntervalMilliseconds, directionalEnabled, directionPayloads, touchpadWidth, touchpadHeight, touchpadBehavior, swipeActivationEnabled, pageNavigation, stickResponse, extendedBoost, buttonDirectional, buttonAim, controlWidth, controlHeight, touchAim, cameraFollowStrengthPercent, excludeFromCameraFollow, mouseSuppressCameraFollow, floatingAction, orientationDimensions, stickPlusRepeatIntervalMilliseconds, stickPlusEdgeRearmHysteresis, macroModeEnabled, doubleTapRepeatEnabled, centerLeftStickBeforePress
+        case id, name, kind, actions, diameter, buttonBehavior, stickBehavior, payload, autoTapEnabled, autoTapIntervalMilliseconds, directionalEnabled, directionPayloads, touchpadWidth, touchpadHeight, touchpadBehavior, swipeActivationEnabled, pageNavigation, stickResponse, extendedBoost, buttonDirectional, buttonAim, controlWidth, controlHeight, touchAim, cameraFollowStrengthPercent, excludeFromCameraFollow, mouseSuppressCameraFollow, floatingAction, orientationDimensions, stickPlusRepeatIntervalMilliseconds, stickPlusEdgeRearmHysteresis, macroModeEnabled, doubleTapRepeatEnabled, centerLeftStickBeforePress, holdToLatchAimEnabled, tapToHoldEnabled, tripleTapRepeatEnabled
     }
     public init(from decoder: Decoder) throws { try self.init(from: decoder, version: ControllerProfileLibrary.currentVersion) }
     fileprivate init(from decoder: Decoder, version: Int) throws {
@@ -304,6 +401,9 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         var optional: Set<String> = version >= 22 ? ["macroModeEnabled"] : []
         if version >= 23 { optional.formUnion(["doubleTapRepeatEnabled", "centerLeftStickBeforePress"]) }
         if version >= 24 { optional.insert("stickPlusEdgeRearmHysteresis") }
+        if version >= 25 { optional.insert("holdToLatchAimEnabled") }
+        if version >= 28 { optional.insert("tapToHoldEnabled") }
+        if version >= 29 { optional.insert("tripleTapRepeatEnabled") }
         try profileKeys(decoder, keys, optional: optional)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
@@ -321,8 +421,13 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         payload = version == 1 ? nil : try values.decodeIfPresent(String.self, forKey: .payload)
         autoTapEnabled = version == 1 ? false : try values.decode(Bool.self, forKey: .autoTapEnabled)
         macroModeEnabled = version < 22 ? false : try values.decodeIfPresent(Bool.self, forKey: .macroModeEnabled) ?? false
-        doubleTapRepeatEnabled = version < 23 ? false : try values.decodeIfPresent(Bool.self, forKey: .doubleTapRepeatEnabled) ?? false
+        tapToHoldEnabled = version >= 28 ? try values.decodeIfPresent(Bool.self, forKey: .tapToHoldEnabled) ?? false : false
+        let double = version >= 23 ? try values.decodeIfPresent(Bool.self, forKey: .doubleTapRepeatEnabled) ?? false : false
+        let triple = version >= 29 ? try values.decodeIfPresent(Bool.self, forKey: .tripleTapRepeatEnabled) ?? false : false
+        guard !(double && triple) else { throw ControllerProfileError.invalidFormat }
+        repeatGesture = triple ? .tripleTap : double ? .doubleTap : .off
         centerLeftStickBeforePress = version < 23 ? false : try values.decodeIfPresent(Bool.self, forKey: .centerLeftStickBeforePress) ?? false
+        holdToLatchAimEnabled = version < 25 ? false : try values.decodeIfPresent(Bool.self, forKey: .holdToLatchAimEnabled) ?? false
         autoTapIntervalMilliseconds = version == 1 ? 100 : try values.decode(Int.self, forKey: .autoTapIntervalMilliseconds)
         directionalEnabled = version < 3 ? false : try values.decode(Bool.self, forKey: .directionalEnabled)
         if version < 3 { directionPayloads = Dictionary(uniqueKeysWithValues: StickDirection.allCases.map { ($0, .init()) }) }
@@ -340,6 +445,8 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         extendedBoost = version < 7 ? .init() : try values.decode(ExtendedBoostSettings.self, forKey: .extendedBoost)
         buttonDirectional = version < 9 ? .init() : try values.decode(ButtonDirectionalSettings.self, forKey: .buttonDirectional)
         buttonAim = version < 9 ? .init() : try values.decode(ButtonAimSettings.self, forKey: .buttonAim)
+        if version < 27 && buttonAim.stickInputMapping == .driveAndBrake { throw ControllerProfileError.invalidFormat }
+        if version < 26 && buttonAim.hasStickInputTransform { throw ControllerProfileError.invalidFormat }
         controlWidth = version < 9 ? nil : try values.decodeIfPresent(Double.self, forKey: .controlWidth)
         controlHeight = version < 9 ? nil : try values.decodeIfPresent(Double.self, forKey: .controlHeight)
         touchAim = version < 11 ? .init() : try .init(from: values.superDecoder(forKey: .touchAim), libraryVersion: version)
@@ -357,6 +464,9 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         if version < 22 && minimumCommandModifierVersion >= 17 { throw ControllerProfileError.invalidFormat }
         if version < 24 && authoredPayloads.contains(where: { (try? ControllerPayloadProgram.parse($0).autoCenterCommand) != nil }) {
             throw ControllerProfileError.invalidFormat
+        }
+        if version < 26 && holdToLatchAimEnabled {
+            if HoldToLatchAimPayload.usesTimedActivation(try payloadProgram()) { throw ControllerProfileError.invalidFormat }
         }
         try validate()
     }
@@ -383,8 +493,11 @@ public struct ProfileControl: Identifiable, Codable, Equatable, Sendable {
         try values.encode(payload, forKey: .payload)
         try values.encode(autoTapEnabled, forKey: .autoTapEnabled)
         if macroModeEnabled { try values.encode(true, forKey: .macroModeEnabled) }
+        if tapToHoldEnabled { try values.encode(true, forKey: .tapToHoldEnabled) }
         if doubleTapRepeatEnabled { try values.encode(true, forKey: .doubleTapRepeatEnabled) }
+        if repeatGesture == .tripleTap { try values.encode(true, forKey: .tripleTapRepeatEnabled) }
         if centerLeftStickBeforePress { try values.encode(true, forKey: .centerLeftStickBeforePress) }
+        if holdToLatchAimEnabled { try values.encode(true, forKey: .holdToLatchAimEnabled) }
         try values.encode(autoTapIntervalMilliseconds, forKey: .autoTapIntervalMilliseconds)
         try values.encode(directionalEnabled, forKey: .directionalEnabled)
         try values.encode(Dictionary(uniqueKeysWithValues: directionPayloads.map { ($0.key.rawValue, $0.value) }), forKey: .directionPayloads)
@@ -588,7 +701,7 @@ public struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 public struct ControllerProfileLibrary: Codable, Equatable, Sendable {
-    public static let currentVersion = 24
+    public static let currentVersion = 29
     public var version: Int
     public var activeProfileID: UUID
     public var profiles: [ControllerProfile]
@@ -644,11 +757,28 @@ public struct ControllerProfileLibrary: Codable, Equatable, Sendable {
         if version < 21 && settingsPresets.wireVersion > 1 { throw ControllerProfileError.invalidFormat }
         if version < 22 && settingsPresets.wireVersion > 2 { throw ControllerProfileError.invalidFormat }
         if version < 24 && settingsPresets.wireVersion > 3 { throw ControllerProfileError.invalidFormat }
+        if version < 27 && settingsPresets.wireVersion > 5 { throw ControllerProfileError.invalidFormat }
+        if version < 26 && settingsPresets.wireVersion > 4 { throw ControllerProfileError.invalidFormat }
     }
     public func encode(to encoder: Encoder) throws {
         try validate()
         var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(version, forKey: .version)
+        // Advertise only the features in this backup. Older apps must reject an
+        // axis transform or latch mode instead of silently changing its behavior.
+        let expanded = profiles.contains { profile in
+            profile.controls.contains { control in
+                control.buttonAim.hasStickInputTransform || (control.holdToLatchAimEnabled &&
+                    ((try? control.payloadProgram()).map(HoldToLatchAimPayload.usesTimedActivation) ?? false))
+            }
+        } || settingsPresets.wireVersion > 4
+        let combinedDrive = settingsPresets.wireVersion > 5 || profiles.contains { profile in
+            profile.controls.contains { $0.buttonAim.stickInputMapping == .driveAndBrake }
+        }
+        let tapToHold = profiles.contains { $0.controls.contains(where: \.tapToHoldEnabled) }
+        let latch = profiles.contains { $0.controls.contains(where: \.holdToLatchAimEnabled) }
+        let triple = profiles.contains { $0.controls.contains { $0.repeatGesture == .tripleTap } }
+        let wireVersion = triple ? 29 : tapToHold ? 28 : combinedDrive ? 27 : expanded ? 26 : latch ? 25 : 24
+        try values.encode(wireVersion, forKey: .version)
         try values.encode(activeProfileID, forKey: .activeProfileID)
         try values.encode(profiles, forKey: .profiles)
         try values.encode(androidSources, forKey: .androidSources)

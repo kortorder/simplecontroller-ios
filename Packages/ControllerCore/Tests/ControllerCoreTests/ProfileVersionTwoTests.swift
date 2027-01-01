@@ -33,7 +33,7 @@ final class ProfileVersionTwoTests: XCTestCase {
         let saved = try ControllerProfileLibraryCodec.encode(migrated)
         XCTAssertEqual(try ControllerProfileLibraryCodec.decode(saved), migrated)
         let savedObject = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-        XCTAssertEqual(savedObject["version"] as? Int, ControllerProfileLibrary.currentVersion)
+        XCTAssertEqual(savedObject["version"] as? Int, 24) // No opt-in latch mode: retain the version-24 wire format.
     }
     func testVersionOneCannotSmuggleVersionTwoOrUnknownFields() throws {
         var object = try legacyObject()

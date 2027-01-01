@@ -104,6 +104,8 @@ struct ProfileControlEditor: View {
             }
         }
         switch draft.kind {
+        case .button where draft.buttonAim.stickInputMapping == .driveAndBrake:
+            DrivePadSettingsView(control: $draft)
         case .button:
             FloatingActionSettingsView(control: $draft,
                 page: pages.first { $0.id == selectedPageID }, controls: availableControls)
@@ -127,7 +129,7 @@ struct ProfileControlEditor: View {
             } header: { Text("Re-center action") }
         }
 
-        if draft.kind != .recenter && draft.kind != .pageButton && !draft.isFloatingAction {
+        if draft.kind != .recenter && draft.kind != .pageButton && !draft.isFloatingAction && draft.buttonAim.stickInputMapping != .driveAndBrake {
             CameraFollowSettingsView(control: $draft, onActionChanged: {
                 rememberedPayload = draft.payload; saveError = nil
             })
@@ -511,7 +513,8 @@ struct ProfileControlEditor: View {
                         draft.buttonBehavior.holdToggle = false
                         draft.autoTapEnabled = false
                         draft.macroModeEnabled = false
-                        draft.doubleTapRepeatEnabled = false; draft.centerLeftStickBeforePress = false
+                        draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
+                        draft.repeatGesture = .off; draft.centerLeftStickBeforePress = false
                         saveError = nil
                     }
                     Text("Replaces this payload and turns off Macro Mode, Hold to toggle and Auto-Tap. A tap switches all touchpads between pointer movement and scrolling. This action ignores global Turbo.")
@@ -520,7 +523,8 @@ struct ProfileControlEditor: View {
                         draft.payload = "RELEASE_ALL"; rememberedPayload = draft.payload
                         draft.buttonBehavior.holdToggle = false; draft.autoTapEnabled = false
                         draft.macroModeEnabled = false
-                        draft.doubleTapRepeatEnabled = false; draft.centerLeftStickBeforePress = false
+                        draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
+                        draft.repeatGesture = .off; draft.centerLeftStickBeforePress = false
                         draft.buttonAim.enabled = false; draft.buttonDirectional.enabled = false
                         saveError = nil
                     }
@@ -533,9 +537,15 @@ struct ProfileControlEditor: View {
                 Toggle("Macro Mode", isOn: macroModeEnabled)
                     .disabled(draft.isLocalAction || draft.isScrollModeToggle)
                     .accessibilityHint("One tap completes the sequence after you lift. Each action defaults to a 200 millisecond press.")
+                Toggle("Tap to toggle", isOn: tapToHold)
+                    .disabled(!draft.tapToHoldEnabled && (draft.isLocalAction || draft.isAdvancedButton))
+                    .accessibilityHint(draft.togglesStandaloneFocus ? "Each tap clicks both sticks together to switch Focus on or off." : "Tap once to hold immediately. Tap again to release.")
                 Toggle("Hold to toggle", isOn: holdToggleEnabled)
                     .disabled(draft.isAutoCenterAction || draft.isReleaseAllAction || (draft.isCameraFollowAction && !draft.buttonBehavior.holdToggle) || (draft.buttonDirectional.enabled && !draft.buttonAim.enabled && !draft.buttonBehavior.holdToggle))
                     .accessibilityHint("Hold for the chosen time to latch all selected actions. Tap again to turn them off.")
+                Toggle("Hold to keep aiming", isOn: holdToLatchAimEnabled)
+                    .disabled(!draft.buttonAim.enabled || draft.isLocalAction || draft.isScrollModeToggle)
+                    .accessibilityHint("Hold for the chosen duration to keep the aim actions pressed after lifting. Touch and drag again to aim. Two quick taps release the actions.")
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Hold duration: \(draft.buttonBehavior.holdMilliseconds) ms")
                     Stepper("Change hold duration", value: $draft.buttonBehavior.holdMilliseconds,
@@ -543,14 +553,18 @@ struct ProfileControlEditor: View {
                         .accessibilityLabel("Hold duration")
                         .accessibilityValue("\(draft.buttonBehavior.holdMilliseconds) milliseconds")
                 }
-                .disabled(!draft.buttonBehavior.holdToggle)
-                Toggle("Double-tap to repeat", isOn: doubleTapRepeatEnabled)
-                    .disabled(draft.isLocalAction)
-                    .accessibilityHint("Tap twice quickly to keep repeating. Tap once to stop. A single tap presses normally, and Hold to toggle can still latch a steady press.")
+                .disabled(!draft.buttonBehavior.holdToggle && !draft.holdToLatchAimEnabled)
+                Picker("Tap to repeat", selection: repeatGesture) {
+                    Text("Off").tag(RepeatGesture.off)
+                    Text("Double tap").tag(RepeatGesture.doubleTap)
+                    Text("Triple tap").tag(RepeatGesture.tripleTap)
+                }
+                .disabled(draft.isLocalAction)
+                .accessibilityHint("Choose how many quick taps start repeating. One tap stops it. Hold to toggle can still lock a steady press.")
                 Toggle("Toggle Auto-Tap", isOn: autoTapEnabled)
                     .disabled(draft.isAutoCenterAction || draft.isReleaseAllAction || (draft.isCameraFollowAction && !draft.autoTapEnabled) || (draft.isAdvancedButton && !draft.autoTapEnabled))
                     .accessibilityHint("Tap once to start repeating this button, then tap again to stop. Turning this on turns Hold to toggle off.")
-                if draft.autoTapEnabled || draft.doubleTapRepeatEnabled {
+                if draft.autoTapEnabled || draft.usesTapRepeat {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Tap interval: \(draft.autoTapIntervalMilliseconds) ms")
                         Slider(value: Binding(get: { Double(draft.autoTapIntervalMilliseconds) }, set: {
@@ -575,11 +589,37 @@ struct ProfileControlEditor: View {
                 }
             } header: { Text("Button behavior") }
             footer: {
-                if draft.macroModeEnabled {
+                if draft.togglesStandaloneFocus {
+                    Text("Each tap clicks both sticks together for 150 ms to switch Focus on or off. ON shows your last request. The game can end Focus on its own.")
+                } else if draft.tapToHoldEnabled {
+                    Text("Tap once to hold immediately, even after you lift. Tap again to release. ON shows this button’s own hold. Stop clears all holds. This option ignores Turbo.")
+                } else if draft.holdToLatchAimEnabled {
+                    if draft.togglesFocusWhileScoped {
+                        Text("Touch to aim immediately. Hold for \(draft.buttonBehavior.holdMilliseconds) ms to lock aim and open the scope. SCOPE is the starting mode. +FOCUS means the app requested Focus.")
+                    } else if draft.togglesFocusOnTap {
+                        Text("Touch to aim immediately. Hold for \(draft.buttonBehavior.holdMilliseconds) ms to lock aim and Focus. BOTH and AIM show the last mode requested. The game can end Focus when its meter runs out.")
+                    } else if draft.directAimPressure != nil {
+                        Text("Touch to aim immediately with LT and drag to move the right stick. Lift early to stop. Hold for \(draft.buttonBehavior.holdMilliseconds) ms to keep aiming after you lift and start any extra actions. The badge changes from AIM to ON when locked.")
+                    } else {
+                        Text("Hold for \(draft.buttonBehavior.holdMilliseconds) ms to activate. The selected actions stay pressed after lifting.")
+                    }
+                    if draft.togglesFocusWhileScoped {
+                        Text("Tap once to switch Focus on or off while scoped. Drag to aim and use the D-pad to zoom. Double-tap to exit. The game may end Focus when its meter runs out.")
+                    } else if draft.togglesFocusOnTap {
+                        Text("While locked, tap once to click both sticks together again and switch Focus off or on. Aim stays held. Drag to adjust aim. Double-tap to exit both. Stop (Release all) clears the lock.")
+                    } else {
+                        Text("Drag again to adjust aim. Double-tap without dragging to release. Stop (Release all) also clears the lock. Timed button clicks run once per lock.")
+                    }
+                } else if draft.macroModeEnabled {
                     Text("Tap once to complete the sequence after lifting. Each action presses for 200 ms unless its payload sets a U duration or trigger Pulse. Extra taps during a run are ignored. Release all stops the sequence.")
                     Text("Macro Mode uses one run per tap and ignores global Hold and Turbo. Turning it on selects this behavior for the button.")
-                } else if draft.doubleTapRepeatEnabled {
-                    Text("A single tap presses normally. Two quick taps start repeating; each tap must be under 250 ms and the second must start within 300 ms. Tap once to stop. With Hold to toggle enabled, holding for the selected duration latches a steady press instead. Release all also stops both modes.")
+                } else if draft.usesTapRepeat {
+                    if draft.repeatGesture == .tripleTap {
+                        Text("Tap three times quickly to start repeating. One or two taps press normally.")
+                    } else {
+                        Text("Tap twice quickly to start repeating. One tap presses normally.")
+                    }
+                    Text("Lift within 250 ms on each tap and start the next within 300 ms. With Hold to toggle on, hold for the chosen duration to lock a steady press. Tap once to stop either mode.")
                     Text("At 100 ms, repeat sends 10 presses per second with 50 ms pressed and 50 ms released. This button ignores global Hold and Turbo. Use ordinary presses without payload timing modifiers.")
                 } else if draft.autoTapEnabled {
                     Text("Tap once to repeat, then tap again to stop. Each press lasts half the interval, up to 50 ms. Release all also stops it. Auto-Tap cannot use WAIT or Pulse.")
@@ -600,9 +640,10 @@ struct ProfileControlEditor: View {
         draft.payload = payload
         rememberedPayload = payload
         draft.macroModeEnabled = false
+        draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
         draft.buttonBehavior.holdToggle = false
         draft.autoTapEnabled = false
-        draft.doubleTapRepeatEnabled = false
+        draft.repeatGesture = .off
         draft.centerLeftStickBeforePress = false
         draft.buttonAim.enabled = false
         draft.buttonAim.alternate.enabled = false
@@ -688,11 +729,26 @@ struct ProfileControlEditor: View {
         Binding(get: { draft.macroModeEnabled }, set: { enabled in
             draft.macroModeEnabled = enabled
             if enabled {
+                draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
                 draft.buttonBehavior.holdToggle = false
                 draft.autoTapEnabled = false
-                draft.doubleTapRepeatEnabled = false
+                draft.repeatGesture = .off
                 draft.buttonAim.enabled = false
                 draft.buttonDirectional.enabled = false
+            }
+            saveError = nil
+        })
+    }
+
+    private var tapToHold: Binding<Bool> {
+        Binding(get: { draft.tapToHoldEnabled }, set: { enabled in
+            draft.tapToHoldEnabled = enabled
+            if enabled {
+                draft.buttonBehavior.holdToggle = false
+                draft.holdToLatchAimEnabled = false
+                draft.repeatGesture = .off
+                draft.autoTapEnabled = false
+                draft.macroModeEnabled = false
             }
             saveError = nil
         })
@@ -702,6 +758,7 @@ struct ProfileControlEditor: View {
         Binding(get: { draft.buttonBehavior.holdToggle }, set: {
             draft.buttonBehavior.holdToggle = $0
             if $0 {
+                draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
                 draft.autoTapEnabled = false
                 draft.macroModeEnabled = false
             }
@@ -713,22 +770,42 @@ struct ProfileControlEditor: View {
         Binding(get: { draft.autoTapEnabled }, set: {
             draft.autoTapEnabled = $0
             if $0 {
+                draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
                 draft.buttonBehavior.holdToggle = false
                 draft.macroModeEnabled = false
-                draft.doubleTapRepeatEnabled = false
+                draft.repeatGesture = .off
             }
             saveError = nil
         })
     }
 
-    private var doubleTapRepeatEnabled: Binding<Bool> {
-        Binding(get: { draft.doubleTapRepeatEnabled }, set: { enabled in
-            draft.doubleTapRepeatEnabled = enabled
-            if enabled {
+    private var repeatGesture: Binding<RepeatGesture> {
+        Binding(get: { draft.repeatGesture }, set: { gesture in
+            draft.repeatGesture = gesture
+            if gesture != .off {
+                draft.tapToHoldEnabled = false; draft.holdToLatchAimEnabled = false
                 draft.autoTapEnabled = false
                 draft.macroModeEnabled = false
                 draft.buttonAim.enabled = false
                 draft.buttonDirectional.enabled = false
+            }
+            saveError = nil
+        })
+    }
+
+    private var holdToLatchAimEnabled: Binding<Bool> {
+        Binding(get: { draft.holdToLatchAimEnabled }, set: { enabled in
+            draft.holdToLatchAimEnabled = enabled
+            if enabled {
+                draft.tapToHoldEnabled = false
+                draft.buttonBehavior.holdToggle = false
+                draft.autoTapEnabled = false
+                draft.macroModeEnabled = false
+                draft.repeatGesture = .off
+                draft.centerLeftStickBeforePress = false
+                draft.buttonDirectional.enabled = false
+                draft.buttonAim.payloadTiming = .immediate
+                draft.buttonAim.alternate.enabled = false
             }
             saveError = nil
         })

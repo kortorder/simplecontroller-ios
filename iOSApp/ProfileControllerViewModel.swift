@@ -82,6 +82,9 @@ final class ProfileControllerViewModel: ObservableObject {
     @Published private(set) var autoCenterOverride: Bool?
     @Published private(set) var allSticksAutoCenterEnabled = false
     @Published private(set) var autoCenterMixed = false
+    @Published private(set) var aimStartBoost = 0
+    @Published private(set) var aimBoostSaveFailed = false
+    private var sessionAimBoosts: [UUID: Int] = [:]
     @Published private(set) var activeTouchpads: Set<UUID> = []
     @Published private(set) var lockedTouchpads: Set<UUID> = []
     @Published private(set) var pendingTouchpadLocks: Set<UUID> = []
@@ -194,7 +197,9 @@ final class ProfileControllerViewModel: ObservableObject {
         currentPageID = loaded.activeProfile.homePageID
         protectedData = protected
         message = loadMessage
-        engine = try! ProfileInputEngine(profile: loaded.activeProfile, allowCameraFollowPractice: true)
+        engine = try! ProfileInputEngine(profile: loaded.activeProfile, allowCameraFollowPractice: true,
+                                         startTriggerAimOnTouch: true)
+        restoreAimStartBoost()
         cameraFollowSnapshot = engine.cameraFollowSnapshot
         publishAutoCenterState()
         connection.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -277,6 +282,12 @@ final class ProfileControllerViewModel: ObservableObject {
     var state: GamepadState { mode == .practice ? practiceState.gamepad : connection.state }
     var host: String { get { connection.host } set { connection.host = newValue } }
     var portText: String { get { connection.portText } set { connection.portText = newValue } }
+    var settingsHost: String { connection.settingsHost }
+    var offersPicoDiscovery: Bool { connection.offersPicoDiscovery }
+    var picoIDDraft: String { get { connection.picoIDDraft } set { connection.picoIDDraft = newValue } }
+    var invalidPicoDraft: Bool { connection.invalidPicoDraft }
+    var hasConnectionAddress: Bool { connection.hasConnectionAddress }
+    var autoPicoEnabled: Bool { get { connection.autoPicoEnabled } set { connection.autoPicoEnabled = newValue } }
     var bridgeProtocol: BridgeProtocolVersion { connection.bridgeProtocol }
     func setBridgeProtocol(_ value: BridgeProtocolVersion) { connection.setBridgeProtocol(value) }
     var bridgeTriggerPressureEnabled: Bool { connection.bridgeTriggerPressureEnabled }
@@ -297,6 +308,7 @@ final class ProfileControllerViewModel: ObservableObject {
     var bridgeMenuStatus: String {
         if isEditingLayout { return "Editing layout" }
         if mode == .practice { return "Practice" }
+        if connection.findingPico { return "Finding Pico…" }
         switch connection.phase {
         case .idle: return "Disconnected"
         case .connecting: return "Connecting…"
@@ -330,6 +342,44 @@ final class ProfileControllerViewModel: ObservableObject {
     func stop() { connection.stop() }
     private func pauseConnection() { connection.cancelQueuedInput(reason: "Controls released. Preparing the bridge…") }
     func saveSettings() { connection.saveSettings() }
+
+    // Per-profile device calibration. Never change an exported layout or an Android archive.
+    private var aimBoostFile: URL? {
+        nativeProfileStore?.directory.appendingPathComponent("aim-start-\(library.activeProfileID.uuidString).json")
+    }
+
+    private func restoreAimStartBoost() {
+        var value = sessionAimBoosts[library.activeProfileID] ?? 0
+        if persistSettings, let file = aimBoostFile {
+            if let raw = try? Data(contentsOf: file),
+               let saved = try? JSONDecoder().decode(Int.self, from: raw), (0...20).contains(saved) {
+                value = saved
+            }
+        }
+        aimBoostSaveFailed = false
+        engine.setAimStartBoost(value)
+        aimStartBoost = engine.aimStartBoostPercent
+    }
+
+    func setAimStartBoost(_ percent: Int) {
+        guard (0...20).contains(percent) else { return }
+        if persistSettings, let file = aimBoostFile {
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let bytes = try JSONEncoder().encode(percent)
+                try bytes.write(to: file, options: .atomic)
+                guard try Data(contentsOf: file) == bytes else { throw CocoaError(.fileReadCorruptFile) }
+            } catch {
+                aimBoostSaveFailed = true
+                return
+            }
+        } else {
+            sessionAimBoosts[library.activeProfileID] = percent
+        }
+        aimBoostSaveFailed = false
+        engine.setAimStartBoost(percent)
+        aimStartBoost = percent
+    }
     func setForeground(_ active: Bool, didEnterBackground: Bool = false) {
         foreground = active
         connection.setForeground(active, didEnterBackground: didEnterBackground)
@@ -683,7 +733,7 @@ final class ProfileControllerViewModel: ObservableObject {
     }
 
     func prepareSettings() { guard !isEditingLayout else { return }; pauseConnection(); isShowingSettings = true }
-    func finishSettings() { isShowingSettings = false; releaseAll() }
+    func finishSettings() { connection.discardPicoDraft(); isShowingSettings = false; releaseAll() }
     func takeStarterWelcome() -> Bool {
         guard offerStarterWelcome else { return false }
         offerStarterWelcome = false
@@ -1086,7 +1136,7 @@ final class ProfileControllerViewModel: ObservableObject {
             try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys, .prettyPrinted])
                 .write(to: destination, options: .atomic)
         } catch {
-            message = "The GTA stick, aiming and auto-drive update receipt could not be saved. Check the saved profiles before retrying."
+            message = "The GTA driving, aiming and character switch update receipt could not be saved. Check the saved profiles before retrying."
         }
     }
 
@@ -1110,16 +1160,16 @@ final class ProfileControllerViewModel: ObservableObject {
                   DebugProfileLayoutUpdate.digest(saved) == plan.encodedSHA256 else {
                 return ["status": "verification_failed", "reason": "saved_library_mismatch", "backupKey": backupKey]
             }
-            message = "Updated the approved GTA stick, aiming and auto-drive controls. Your earlier library is kept in Recovery documents."
+            message = "Updated the approved GTA driving, aiming and character switch controls. Your earlier library is kept in Recovery documents."
             return ["status": "applied", "profiles": plan.candidate.profiles.count,
                     "controls": plan.candidate.profiles.reduce(0) { $0 + $1.controls.count },
                     "backupKey": backupKey, "librarySHA256": plan.encodedSHA256,
                     "libraryBytes": saved.count, "packageSHA256": DebugApprovedGTA6LiveStickUpdate.approvedPackageSHA256]
         } catch let rejection as DebugProfileLayoutUpdate.Rejection {
-            message = "The GTA stick, aiming and auto-drive update did not match the approved saved profiles. Nothing was changed."
+            message = "The GTA driving, aiming and character switch update did not match the approved saved profiles. Nothing was changed."
             return ["status": "rejected", "reason": rejection.code]
         } catch {
-            message = "The GTA stick, aiming and auto-drive update could not be validated. Nothing was changed."
+            message = "The GTA driving, aiming and character switch update could not be validated. Nothing was changed."
             return ["status": "rejected", "reason": "invalid_approved_update"]
         }
     }
@@ -1479,6 +1529,7 @@ final class ProfileControllerViewModel: ObservableObject {
             publishAutoCenterState()
             clearPracticeHistory()
             library = candidate
+            restoreAimStartBoost()
             message = nil
             return true
         } catch ControllerProfileError.oversizedData {
@@ -1495,11 +1546,11 @@ final class ProfileControllerViewModel: ObservableObject {
 /// This is not a general replacement importer: one exact package and one exact
 /// pre-update library are allowed. Pins belong only to this authorized update.
 enum DebugApprovedGTA6LiveStickUpdate {
-    static let argument = "--apply-gta6-live-stick-update"
-    static let receiptName = "GTA6-Live-stick-update-receipt.json"
-    static let approvedBeforeSHA256 = "c7657fe2ba529fa68c99c72f4ca7184a090cc2267577d7339fc131ab22d1d5f0"
-    static let approvedPackageSHA256 = "9c1c6cda4af984d5681fa679666c62f6238b22d85b1d4ac6a35aeb8a87b8851f"
-    static let approvedCandidateMetadataSHA256 = "a0340fdb187aac8c135fd47d0586a197dc5c4d1917faceef62fe315ac76a7b5f"
+    static let argument = "--apply-gta6-one-finger-driving-update"
+    static let receiptName = "GTA6-One-finger-driving-update-receipt.json"
+    static let approvedBeforeSHA256 = "674f4046334e87fb61b303f7f4c94b6bae2aa045f511aa725504613cdecc4985"
+    static let approvedPackageSHA256 = "7a12ad78c1fff634a0b2576629a7ef84c255ab3c90b0c069f4048b09b6fd8610"
+    static let approvedCandidateMetadataSHA256 = "b1053c6f5e745055c8b5caca4ef1893286570772c745864150db705e6b41fc2b"
     static let maximumBytes = ControllerProfileLibraryCodec.maximumBytes
     struct Plan {
         let candidate: ControllerProfileLibrary

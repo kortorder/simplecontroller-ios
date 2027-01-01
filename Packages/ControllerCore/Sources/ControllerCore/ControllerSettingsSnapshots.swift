@@ -93,6 +93,9 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
 
     public static func capture(_ control:ProfileControl)throws->Self {
         try control.validate();guard control.kind == .button else { throw SettingsPresetError("Button Aim presets apply to buttons only.") }
+        guard !control.holdToLatchAimEnabled else {
+            throw SettingsPresetError("Button Aim presets cannot store Hold to keep aiming. Use a native backup to preserve this setting.")
+        }
         let result=Self(actions:control.actions,payload:control.payload,buttonBehavior:control.buttonBehavior,settings:control.buttonAim)
         try result.validate();return result
     }
@@ -103,8 +106,15 @@ public struct ButtonAimPreset: Codable, Equatable, Sendable {
     public func apply(to target:inout ProfileControl,scope:ButtonAimPresetApplyScope)throws {
         try validate();try target.validate();guard target.kind == .button else { throw SettingsPresetError("Button Aim presets apply to buttons only.") }
         var next=target
-        if scope == .complete { next.buttonAim=settings;next.actions=actions;next.payload=payload;next.buttonBehavior=buttonBehavior }
-        else { next.buttonAim.tuning=settings.tuning;next.buttonAim.alternate.tuning=settings.alternate.tuning }
+        if scope == .complete { next.buttonAim=settings;next.actions=actions;next.payload=payload;next.buttonBehavior=buttonBehavior;next.holdToLatchAimEnabled=false }
+        else {
+            next.buttonAim.tuning=settings.tuning;next.buttonAim.alternate.tuning=settings.alternate.tuning
+            // A tuning-only preset must never assign an extra pedal or nitro button.
+            guard (next.buttonAim.stickInputMapping == .driveAndBrake) == (settings.stickInputMapping == .driveAndBrake) else {
+                throw SettingsPresetError("Use the complete preset to change between Drive + Brake and ordinary stick movement.")
+            }
+            next.buttonAim.stickInputMapping=settings.stickInputMapping;next.buttonAim.invertX=settings.invertX
+        }
         next.buttonAim.enabled=true;next.autoTapEnabled=false;next.macroModeEnabled=false
         try next.validate();target=next
     }

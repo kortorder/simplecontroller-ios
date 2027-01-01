@@ -24,8 +24,16 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_scx2._udp</string>
+	</array>
+	<key>SCPairedPico</key>
+	<string>$(SC_PAIRED_PICO)</string>
+	<key>SCPreviousBridge</key>
+	<string>$(SC_PREVIOUS_BRIDGE)</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Simple Controller sends your touch controls to the Mac or Windows receiver or console bridge you choose on your local network.</string>
+	<string>Simple Controller finds your paired Pico on Wi-Fi and sends controls to your chosen bridge or computer receiver.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

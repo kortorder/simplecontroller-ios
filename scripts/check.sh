@@ -27,6 +27,13 @@ swiftc -swift-version 5 -module-cache-path "$APP_VALIDATION_PATH/module-cache" \
   -I "$APP_VALIDATION_PATH" -L "$APP_VALIDATION_PATH" -lControllerCore \
   -Xlinker -rpath -Xlinker @executable_path \
   iOSApp/UDPBridgeTransport.swift iOSApp/ControllerViewModel.swift \
+  scripts/pico_discovery_client_checks.swift -o "$APP_VALIDATION_PATH/pico-discovery-checks"
+"$APP_VALIDATION_PATH/pico-discovery-checks"
+
+swiftc -swift-version 5 -module-cache-path "$APP_VALIDATION_PATH/module-cache" \
+  -I "$APP_VALIDATION_PATH" -L "$APP_VALIDATION_PATH" -lControllerCore \
+  -Xlinker -rpath -Xlinker @executable_path \
+  iOSApp/UDPBridgeTransport.swift iOSApp/ControllerViewModel.swift \
   iOSApp/ProfileControllerViewModel.swift scripts/profile_client_checks.swift \
   scripts/android_preset_client_checks.swift scripts/camera_client_checks.swift \
   scripts/floating_action_client_checks.swift scripts/recovery_client_checks.swift scripts/orientation_client_checks.swift \

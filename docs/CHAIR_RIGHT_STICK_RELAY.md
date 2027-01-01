@@ -1,79 +1,38 @@
-# Optional Wi-Fi relay for both right-stick controls
+# Aim from the phone or an Omni2 chair joystick
 
-The XAC routes each side USB device's primary stick to that side. With devices
-in both side ports, it ignores the secondary stick of a dual-stick device.
-Therefore the phone Pico on LEFT can send RX/RY correctly while the chair Pico
-on RIGHT prevents those phone axes from reaching the Xbox. This is specified on
-pages15–16 of Microsoft's [XAC input specification1.6](https://assets.xboxservices.com/assets/b8/05/b8055a56-827c-48f8-b8ec-2c7aa66ef069.pdf?n=xbox-adaptive-controller-input-device-specification_1.6_Finalpdf.pdf).
+The Xbox Adaptive Controller (XAC) takes each side’s primary stick from its own USB port. When both ports are occupied, the secondary stick from the left port can disappear. The optional Wi-Fi relay copies phone right-stick movement to the chair Pico, which supplies the Xbox right stick. See [Microsoft’s XAC input specification, pages 15–16](https://assets.xboxservices.com/assets/b8/05/b8055a56-827c-48f8-b8ec-2c7aa66ef069.pdf).
 
-Version0.24 adds an optional route: phone app → phone Pico → Wi-Fi → chair Pico
-→ XAC RIGHT USB. The phone Pico still sends its original USB report to LEFT.
-Profiles, mappings, left-stick controls, USB trigger buttons, and the XAC USB
-backend remain available. No app/profile conversion or additional wiring is
-needed. The original default firmware has no relay socket or relay traffic.
+## Which board goes where?
 
-Both Picos need the compatible optional relay firmware. The chair must join
-the same2.4GHz Wi-Fi as the phone Pico. Its fixed/configured LAN IPv4 is passed
-to the phone firmware builder:
+| Board | XAC port | What it does |
+| --- | --- | --- |
+| [Phone Pico W](https://github.com/kortorder/simplecontroller-pico-wifi-bridge) | Left | Receives app inputs over Wi-Fi, sends left stick, buttons and triggers to Xbox, and forwards right-stick motion to the chair Pico. |
+| [Chair Pico W](https://github.com/kortorder/omni2-pico-xbox-joystick) | Right | Receives the Omni2’s Bluetooth Mouse 2 motion and the phone’s Wi-Fi right-stick motion. Supplies the right stick to Xbox. |
 
-```sh
-python3 bridge/firmware/build_private.py --mode compile-only \
-  --chair-relay-address 192.0.2.20 --sdk /path/to/pinned-sdk \
-  --tools /path/to/pinned-tools --output /private/tmp/new-build
-```
+Use one RP2040 Pico W or WH for each side and a micro-USB data cable for each. Check the XAC rear DC supply and power requirements in the board guides. The chair can also operate independently with the ordinary Bluetooth-only firmware. Both boards need the optional relay firmware to share the right stick. This setup uses the XAC USB firmware. The experimental Zen XInput mode is separate.
 
-The example address is for compilation, not a discovered device. For a private
-build use the existing private configuration and the chair's actual address.
-`--chair-relay-address` is optional and supports only the phone LEFT/XAC path.
-XInput and the relay cannot be enabled together. The redacted build manifest
-records whether the relay is enabled and its port, omitting the private address.
-DHCP can change the address: reserve it at the router or rebuild the phone
-firmware when the chair's wired diagnostic reports a different address. There
-is no broadcast discovery or automatic selection of another person's chair.
+## Two different addresses can change
 
-The relay build requests `CYW43_NONE_PM` after enabling station mode so Wi-Fi
-power-save buffering does not delay camera packets beyond the short lease.
-This setting is confined to the optional relay build. If the SDK rejects it,
-the relay stays unavailable while the phone's ordinary app connection and USB
-outputs continue. Successful setup does not by itself prove reliable latency;
-the two-board radio bench and Xbox checks are still required.
+Your phone connects only to the **phone Pico**, on port **42736**. The phone Pico sends right-stick movement to the **chair Pico**, on port **42737**. Keep both boards on the same trusted 2.4 GHz home network. The phone needs access to that network. Guest network isolation, VPN filtering or disabled local broadcast or multicast can prevent discovery. Keep both ports off the public internet.
 
-The chair gives a nonzero phone right stick priority. When the phone right
-stick is centered, current chair motion supplies the right stick. Inputs are
-not added together, avoiding cancellation or doubled camera motion. A phone
-stick intentionally configured to stay in position continues to take priority
-until centered or released. The existing chair nudge setting and Bluetooth
-pairing must be retained by its additive update.
+1. **Let the two boards find each other.** Build [chair firmware 0.1.7](https://github.com/kortorder/omni2-pico-xbox-joystick) with `-DOMNI_PHONE_RELAY=ON`, `-DOMNI_CHAIR_DISCOVERY=ON` and its private Wi-Fi configuration. In the [phone Pico build](https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/bridge/firmware/README.md), set `--chair-mac` to the **chair Pico’s Wi-Fi MAC address**. Keep the board identifiers, Wi-Fi details and configured firmware private. For fixed-address builds, set `--chair-relay-address` and reserve that address on the router.
+2. **Let an iPhone find its phone Pico.** Use [phone firmware 0.25.1](https://github.com/kortorder/simplecontroller-pico-wifi-bridge#connect-an-iphone) with `--app-discovery`. On iPhone 1.0.18 go to **Bridge → Bridge settings → SCX2**, port **42736**. Turn on **Find my Pico automatically**. Enter the **phone Pico’s Wi-Fi MAC address** in **Phone Pico Wi-Fi ID** and tap **Save and connect**. Allow Local Network access. Use the identifier from your router or the 12 hexadecimal characters after `SCX2-` in that board’s Bonjour service name.
+3. **For manual setup or Android**, enter the current **phone Pico IPv4 address** and **42736**. Turn off automatic discovery on iPhone to see the address field. If you already have a working fixed address, you can keep it. Board-to-board discovery works independently of the app’s address setting.
 
-## Relay contract and fault behavior
+The [full setup, test steps and relay protocol](https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/docs/CHAIR_RIGHT_STICK_RELAY.md) live with the firmware. Use that project for the latest board builds.
 
-- Dedicated UDP42737; SCX2 format2; no extra app-facing protocol mode.
-- STATE contains only axes2/3. Buttons, hat, left stick and trigger fields are
-  neutral. The chair rejects other formats and noncamera output fields.
-- Each connection uses a fresh random session and the chair's boot/challenge.
-  Its first STATE is neutral. Replies are accepted only from the configured
-  address/port and matching session, boot, challenge and sequence.
-- The phone copies only an armed upstream receiver's actual USB-completed
-  state. A new upstream session or USB epoch invalidates the old source.
-- Heartbeats are50ms. Missing ACK for250ms causes STOP and a fresh neutral arm.
-  Old held camera input cannot resume until the phone source is seen centered.
-- A neutral source update cannot be coalesced away by another press. Upstream
-  retirement, suspend, radio stop and USB failure invalidate the relay and try
-  to send STOP immediately. If transmission is impossible, the chair's250ms
-  lease removes the phone source. Live physical-chair motion remains available.
-- The ordinary phone receiver retains its1s lease. In the combined worst case
-  where app packets stop and the later relay STOP is lost, camera source expiry
-  is bounded by1.25s plus USB/loop service latency. Do not describe this as a1s
-  end-to-end bound. USB faults retain the existing neutral/disconnect recovery.
-- Relay ACK is produced by the chair only after the corresponding source
-  generation is carried in an actual combined USB completion. The app's
-  existing ACK still confirms the phone Pico's USB completion; its Connected
-  indicator does **not** certify successful delivery to the second Pico.
+## Test both sources
 
-Host tests cover the real codec/receiver, wrong/stale replies, release ordering,
-timeout/rearm, source generations, short/default leases, and the real phone
-main-loop integration. These tests and cross-builds do not establish Wi-Fi and
-Omni2 Bluetooth coexistence latency or Xbox behavior. Those require the two
-physical Picos and a final Xbox test. The optional Zen XInput path is preserved;
-if used later with phone camera control, build `--xinput-right-stick phone`,
-not the earlier exclusive-chair `external` variant.
+1. Park the chair and select **Bluetooth → Mouse 2**. Open Xbox Accessories’ controller test. Connect the app while both sticks are at rest.
+2. Keep the chair joystick centered. Move the phone’s right stick in four directions. The Xbox right stick should follow. Release or tap **Center**.
+3. Keep the phone stick centered. Gently move the chair joystick in each direction. Release after each move and verify a return to center.
+4. Try phone aim again. A nonzero phone movement takes priority. Centering the phone hands control back to the current chair movement. If a phone stick is set to stay where you left it, use **Center** to hand control back.
+5. Test **Stop** on the phone with the chair at rest. Stop clears phone actions. The chair and physical switches remain independent.
+
+## If phone aim stops moving
+
+- **No phone buttons work.** Check the phone Pico’s power, connection settings and Wi-Fi first. If needed, disconnect the app and run the [bridge discovery helper](https://github.com/kortorder/simplecontroller-pico-wifi-bridge/blob/main/bridge/tools/discover.py) from the phone bridge project.
+- **A works, the chair moves the camera, but phone aim does nothing.** The app can confirm the phone Pico’s own USB transfer even when the chair connection has failed. Check the two relay builds, the chair Pico’s Wi-Fi identifier or fixed address, and local network access between the boards. Center the phone stick and let go briefly before moving it again.
+- **Chair motion does nothing.** Center the phone stick, then check the Mouse 2 connection. Unwanted nudge actions can be set to **Off** with the chair project’s Mac editor.
+
+A lost radio link can take time to clear. The phone Pico’s input timeout is one second and the chair’s relay timeout is 250 ms. If the stop message is lost, the two timeouts can add to about 1.25 seconds plus device and USB processing. Always verify release and centering on your own equipment.
